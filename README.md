@@ -10,6 +10,8 @@ so the deployed backend can be tested without a separate frontend service.
 > separately in [`README.benchmark.md`](README.benchmark.md). It is not part of
 > the M1 service.
 
+**Live deployment:** <https://lab1-m1-llm-service.onrender.com/>
+
 ## What was built
 
 | Part | Endpoint | What it does |
@@ -291,11 +293,11 @@ same service, so no second frontend is required.
 5. Health check path: `/health`.
 6. Deploy.
 
-After deployment:
+Live deployment:
 
-- `https://YOUR-SERVICE.onrender.com/` — playground UI
-- `https://YOUR-SERVICE.onrender.com/docs` — Swagger
-- `https://YOUR-SERVICE.onrender.com/health` — health JSON
+- <https://lab1-m1-llm-service.onrender.com/> - playground UI
+- <https://lab1-m1-llm-service.onrender.com/docs> - Swagger
+- <https://lab1-m1-llm-service.onrender.com/health> - health JSON
 
 The free instance sleeps after 15 minutes. The first request after a sleep can
 take about a minute; the UI shows a cold-start notice. Render can also build
@@ -339,11 +341,3 @@ python -m unittest discover -s tests -p "test_*.py" -v
 The tests use fake providers, so they do not spend API quota. They cover cache
 hits/expiry, fallback on provider errors, invalid-JSON fallback, extraction
 normalization, SSE formatting, and the FastAPI endpoints.
-
-## Submission checklist
-
-- [ ] GitHub repo link with all code pushed
-- [ ] Render URL (live)
-- [ ] Playground UI opens from the same Render URL
-- [ ] This README with the latency table
-- [ ] Bonus only: separate Vercel frontend URL
