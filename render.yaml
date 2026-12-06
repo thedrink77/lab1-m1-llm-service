@@ -1,0 +1,48 @@
+# Render Blueprint for the Lab 1 M1 backend.
+#
+# The temporary chat UI is served by the same FastAPI process at `/`, so this
+# creates one web service only. Deploy with: Render Dashboard -> New -> Blueprint
+# -> connect this repository. Render will prompt for the three API keys.
+
+services:
+  - type: web
+    name: lab1-m1-llm-service
+    runtime: python
+    plan: free
+    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: PROVIDER_ORDER
+        value: gemini,groq,nvidia
+
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-20b
+      - key: GROQ_REASONING_EFFORT
+        value: low
+
+      - key: NVIDIA_API_KEY
+        sync: false
+      - key: NVIDIA_MODEL
+        value: nvidia/nemotron-3.5-lightning-30b-a3b
+      - key: NVIDIA_DISABLE_THINKING
+        value: "true"
+
+      - key: REQUEST_TIMEOUT_SECONDS
+        value: "60"
+      - key: CACHE_TTL_SECONDS
+        value: "3600"
+      - key: CACHE_MAX_ENTRIES
+        value: "512"
+      - key: LOG_LEVEL
+        value: INFO

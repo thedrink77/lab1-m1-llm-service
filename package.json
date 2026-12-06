@@ -1,0 +1,16 @@
+{
+  "name": "llm-free-vs-local-benchmark",
+  "version": "1.0.0",
+  "description": "Compare free cloud API LLMs (Gemini AI Studio, Groq, NVIDIA NIM) against a local Ollama model across 12 standardized questions and generate Markdown & PDF reports.",
+  "type": "module",
+  "scripts": {
+    "benchmark": "node src/cli.js",
+    "benchmark:dry-run": "node src/cli.js --dry-run",
+    "check:models": "node src/cli.js --check",
+    "report:pdf": "node src/generate-pdf.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#070b14" />
+    <meta
+      name="description"
+      content="A resilient LLM playground with streaming, structured extraction and Gemini → Groq → NVIDIA fallback."
+    />
+    <title>M1 · LLM Service</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Sora:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/static/styles.css" />
+    <script>
+      window.API_BASE_URL = window.API_BASE_URL || "";
+    </script>
+    <script defer src="/static/app.js"></script>
+  </head>
+  <body>
+    <div class="backdrop" aria-hidden="true">
+      <div class="glow glow-a"></div>
+      <div class="glow glow-b"></div>
+      <div class="glow glow-c"></div>
+      <div class="grid"></div>
+    </div>
+
+    <div class="shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="LLM Service home">
+          <span class="brand-mark">M1</span>
+          <span class="brand-text">
+            <strong>LLM Service</strong>
+            <small>fallback router · streaming · cache</small>
+          </span>
+        </a>
+
+        <div class="top-actions">
+          <div id="status" class="status status--idle" role="status">
+            <span class="status-dot"></span>
+            <span id="statusText">Checking service…</span>
+          </div>
+          <a class="icon-link" href="/docs" target="_blank" rel="noreferrer">
+            API docs <span aria-hidden="true">↗</span>
+          </a>
+        </div>
+      </header>
+
+      <main class="layout">
+        <section class="panel chat-panel" aria-label="LLM playground">
+          <div class="panel-top">
+            <div class="tabs" role="tablist" aria-label="Playground mode">
+              <button
+                class="tab is-active"
+                id="tab-chat"
+                type="button"
+                role="tab"
+                aria-selected="true"
+                aria-controls="chatView"
+                data-tab="chat"
+              >
+                Chat
+              </button>
+              <button
+                class="tab"
+                id="tab-extract"
+                type="button"
+                role="tab"
+                aria-selected="false"
+                aria-controls="extractView"
+                data-tab="extract"
+              >
+                Extract
+              </button>
+            </div>
+            <button id="clearBtn" class="ghost-btn" type="button">Clear</button>
+          </div>
+
+          <div id="chatView" class="view is-active" role="tabpanel" aria-labelledby="tab-chat">
+            <div id="messages" class="messages" aria-live="polite">
+              <div id="welcome" class="welcome">
+                <div class="orb" aria-hidden="true">
+                  <span></span><span></span><span></span>
+                </div>
+                <span class="eyebrow">Resilient by default</span>
+                <h1>Ask the model anything.</h1>
+                <p>
+                  Gemini, Groq and NVIDIA behind one endpoint. If a free model
+                  times out or hits a limit, the next one takes over.
+                </p>
+                <div class="chips">
+                  <button
+                    class="chip"
+                    type="button"
+                    data-prompt="Explain concurrency vs parallelism with a simple example."
+                  >
+                    Concurrency vs parallelism
+                  </button>
+                  <button
+                    class="chip"
+                    type="button"
+                    data-prompt="Write a SQL query to find customers who spent more than 500."
+                  >
+                    SQL query
+                  </button>
+                  <button
+                    class="chip"
+                    type="button"
+                    data-prompt="Summarize the benefits of running small LLMs locally in 3 bullets."
+                  >
+                    Local LLM benefits
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <form id="chatForm" class="composer">
+              <div class="composer-box">
+                <textarea
+                  id="messageInput"
+                  rows="1"
+                  placeholder="Message the model…"
+                  autocomplete="off"
+                  spellcheck="true"
+                  aria-label="Message"
+                ></textarea>
+                <div class="composer-actions">
+                  <span class="kbd-hint">Enter to send · Shift+Enter for newline</span>
+                  <div class="composer-buttons">
+                    <button id="stopBtn" class="stop-btn" type="button" hidden>Stop</button>
+                    <button id="sendBtn" class="send-btn" type="submit">
+                      <span>Send</span><kbd>↵</kbd>
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div class="composer-foot">
+                <span><span class="dot dot--green"></span> Streaming via SSE</span>
+                <span>Free providers may take a few seconds</span>
+              </div>
+            </form>
+          </div>
+
+          <div
+            id="extractView"
+            class="view"
+            role="tabpanel"
+            aria-labelledby="tab-extract"
+            hidden
+          >
+            <div class="extract-wrap">
+              <div class="extract-intro">
+                <span class="eyebrow">Structured extraction</span>
+                <h2>Messy text in. Clean JSON out.</h2>
+                <p>
+                  Paste a payment note, invoice line or receipt text. The model
+                  returns the name, amount and date as clean fields.
+                </p>
+              </div>
+
+              <form id="extractForm" class="extract-form">
+                <label for="extractInput">Text to extract</label>
+                <textarea
+                  id="extractInput"
+                  rows="5"
+                  placeholder="Rahul paid 500 rupees on 3 Dec"
+                >Rahul paid 500 rupees on 3 Dec</textarea>
+                <div class="extract-actions">
+                  <button id="extractExample" class="ghost-btn" type="button">
+                    Use example
+                  </button>
+                  <button id="extractBtn" class="send-btn" type="submit">
+                    <span>Extract</span>
+                  </button>
+                </div>
+              </form>
+
+              <div id="extractResult" class="extract-result is-empty" aria-live="polite">
+                <div class="result-empty">
+                  <span class="result-icon" aria-hidden="true">{ }</span>
+                  <p>Your extracted fields will appear here.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <aside class="sidebar" aria-label="Service status">
+          <div class="side-card">
+            <div class="side-head">
+              <span class="eyebrow">Fallback chain</span>
+              <span class="mini-badge">live</span>
+            </div>
+            <ol class="pipeline" id="pipeline">
+              <li data-provider="gemini">
+                <span class="pipeline-node">1</span>
+                <div><strong>Gemini</strong><small>Primary</small></div>
+                <span class="pipeline-state" id="state-gemini">—</span>
+              </li>
+              <li data-provider="groq">
+                <span class="pipeline-node">2</span>
+                <div><strong>Groq</strong><small>Fallback</small></div>
+                <span class="pipeline-state" id="state-groq">—</span>
+              </li>
+              <li data-provider="nvidia">
+                <span class="pipeline-node">3</span>
+                <div><strong>NVIDIA</strong><small>Last resort</small></div>
+                <span class="pipeline-state" id="state-nvidia">—</span>
+              </li>
+            </ol>
+            <p class="side-note">
+              Timeouts, rate limits and bad responses move the request to the
+              next provider automatically.
+            </p>
+          </div>
+
+          <div class="side-card">
+            <div class="side-head">
+              <span class="eyebrow">Service health</span>
+              <a href="/health" target="_blank" rel="noreferrer">JSON ↗</a>
+            </div>
+            <div class="health-grid">
+              <div><span>Providers</span><strong id="providerCount">—</strong></div>
+              <div><span>Cache</span><strong id="cacheState">—</strong></div>
+              <div><span>Entries</span><strong id="cacheEntries">—</strong></div>
+              <div><span>Hit rate</span><strong id="cacheHitRate">—</strong></div>
+            </div>
+          </div>
+
+          <div class="side-card side-card--soft">
+            <span class="eyebrow">Quick test</span>
+            <p>
+              Open <a href="/docs" target="_blank" rel="noreferrer">/docs</a>
+              for Swagger, or call <code>POST /chat</code> and
+              <code>POST /extract</code> directly.
+            </p>
+            <button id="copyCurl" class="text-btn" type="button">
+              Copy a curl example
+            </button>
+          </div>
+        </aside>
+      </main>
+
+      <footer class="footer">
+        <span>Lab 1 · Milestone M1</span>
+        <span>Streaming · fallback · cache</span>
+      </footer>
+    </div>
+
+    <div id="coldStart" class="cold-start" hidden>
+      <div class="cold-card">
+        <div class="spinner" aria-hidden="true"></div>
+        <div>
+          <strong>Waking up the server…</strong>
+          <span>Free Render instances sleep after 15 minutes. The first request can take about a minute.</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  </body>
+</html>

@@ -1,0 +1,180 @@
+[
+  {
+    "id": "Q01",
+    "category": "Logical Reasoning",
+    "difficulty": "Medium",
+    "maxScore": 10,
+    "prompt": "Three engineers—Alice, Bob, and Carol—must each give one talk on Monday, Tuesday, or Wednesday (one talk per day). Alice cannot speak on Monday. Bob must speak the day immediately after Carol. Which day does each person speak? Reply with a single line in the exact format: Monday: <Name>, Tuesday: <Name>, Wednesday: <Name>",
+    "expectedSummary": "Monday: Carol, Tuesday: Bob, Wednesday: Alice",
+    "evaluation": {
+      "type": "logic_schedule",
+      "expected": {
+        "monday": "carol",
+        "tuesday": "bob",
+        "wednesday": "alice"
+      }
+    }
+  },
+  {
+    "id": "Q02",
+    "category": "Multi-step Math",
+    "difficulty": "Easy",
+    "maxScore": 10,
+    "prompt": "A cloud GPU costs $2.50 per hour. You run a job for 4 hours on Monday and 6 hours on Tuesday. A 20% academic discount is applied to the subtotal, and then a 10% tax is added to the discounted amount. What is the final total cost in dollars? End your response with FINAL: $<number> (e.g., FINAL: $12.34).",
+    "expectedSummary": "FINAL: $22.00 (10h * $2.50 = $25.00; -20% = $20.00; +10% = $22.00)",
+    "evaluation": {
+      "type": "final_number",
+      "expectedValue": 22,
+      "tolerance": 0.01
+    }
+  },
+  {
+    "id": "Q03",
+    "category": "Structured JSON",
+    "difficulty": "Medium",
+    "maxScore": 10,
+    "prompt": "Extract the invoice details from this text and return ONLY valid raw JSON (no markdown fences, no explanation) with exact keys: customer (string), date (YYYY-MM-DD string), amount (number), currency (3-letter ISO code), and paid (boolean). Text: 'Invoice #4092 billed to Priya Nair on March 7, 2025 for 1,450.50 Indian Rupees. Payment status: Settled.'",
+    "expectedSummary": "{\"customer\":\"Priya Nair\",\"date\":\"2025-03-07\",\"amount\":1450.5,\"currency\":\"INR\",\"paid\":true}",
+    "evaluation": {
+      "type": "json_invoice",
+      "expected": {
+        "customer": "Priya Nair",
+        "date": "2025-03-07",
+        "amount": 1450.5,
+        "currency": "INR",
+        "paid": true
+      }
+    }
+  },
+  {
+    "id": "Q04",
+    "category": "Code Generation (JS)",
+    "difficulty": "Medium",
+    "maxScore": 10,
+    "prompt": "Write a JavaScript function named chunkArray that takes (arr, size) and splits arr into subarrays of length size (the last chunk may be shorter). If size <= 0, throw an Error. Return ONLY the JavaScript function code, with no markdown fences or usage examples.",
+    "expectedSummary": "Executable JS function chunkArray(arr, size) passing boundary and error tests",
+    "evaluation": {
+      "type": "js_vm_chunk"
+    }
+  },
+  {
+    "id": "Q05",
+    "category": "Bug Detection",
+    "difficulty": "Easy",
+    "maxScore": 10,
+    "prompt": "Find the bug in this JavaScript function and provide the fix:\nfunction hasDuplicate(nums) {\n  const seen = new Set();\n  for (let i = 0; i <= nums.length; i++) {\n    if (seen.has(nums[i])) return true;\n    seen.add(nums[i]);\n  }\n  return false;\n}\nExplain the root cause in 1-2 sentences and show the corrected loop condition.",
+    "expectedSummary": "Off-by-one loop condition i <= nums.length should be i < nums.length",
+    "evaluation": {
+      "type": "keywords_groups",
+      "groups": [
+        ["i < nums.length", "i<nums.length", "< nums.length"],
+        ["off-by-one", "out of bounds", "out-of-bounds", "undefined", "length"]
+      ]
+    }
+  },
+  {
+    "id": "Q06",
+    "category": "SQL Query",
+    "difficulty": "Medium",
+    "maxScore": 10,
+    "prompt": "Given table orders(order_id, customer_id, amount, status), write a single SQL query that returns customer_id and total_spent (SUM(amount)) for customers whose status = 'completed' orders total strictly more than 500, ordered by total_spent descending. Output only the SQL query.",
+    "expectedSummary": "SELECT customer_id, SUM(amount) AS total_spent FROM orders WHERE status = 'completed' GROUP BY customer_id HAVING SUM(amount) > 500 ORDER BY total_spent DESC;",
+    "evaluation": {
+      "type": "sql_check",
+      "requiredPatterns": [
+        "\\bselect\\b",
+        "customer_id",
+        "sum\\s*\\(\\s*amount\\s*\\)",
+        "\\bfrom\\s+orders\\b",
+        "\\bwhere\\b",
+        "completed",
+        "\\bgroup\\s+by\\b",
+        "\\bhaving\\b",
+        "500",
+        "\\border\\s+by\\b",
+        "\\bdesc\\b"
+      ]
+    }
+  },
+  {
+    "id": "Q07",
+    "category": "Summarization",
+    "difficulty": "Medium",
+    "maxScore": 10,
+    "prompt": "Summarize the following text in AT MOST 35 words while mentioning all three benefits (speed, privacy, offline use): 'Running small language models locally via tools like Ollama eliminates network round-trips, giving users near-instant responses on local hardware. Because prompts never leave the user's machine, sensitive documents remain completely private. Additionally, developers can continue coding and testing on airplanes or in air-gapped environments without an internet connection.'",
+    "expectedSummary": "<= 35 words covering speed, privacy, and offline capability",
+    "evaluation": {
+      "type": "summary_limit",
+      "maxWords": 35,
+      "conceptGroups": [
+        ["fast", "speed", "instant", "latency", "quick", "rapid"],
+        ["privat", "confidential", "local", "never leave", "secure"],
+        ["offline", "without internet", "no internet", "air-gapped", "disconnected"]
+      ]
+    }
+  },
+  {
+    "id": "Q08",
+    "category": "Negative Constraint",
+    "difficulty": "Hard",
+    "maxScore": 10,
+    "prompt": "Explain what a REST API is in exactly 3 bullet points (starting each line with '- '). Constraint: Do NOT use the words 'server', 'client', or 'request' (or their plurals) anywhere in your response.",
+    "expectedSummary": "Exactly 3 '- ' bullets explaining REST API with zero forbidden words",
+    "evaluation": {
+      "type": "negative_bullets",
+      "bulletCount": 3,
+      "forbiddenRegex": "\\b(servers?|clients?|requests?)\\b"
+    }
+  },
+  {
+    "id": "Q09",
+    "category": "Data Transformation",
+    "difficulty": "Medium",
+    "maxScore": 10,
+    "prompt": "Convert this CSV into a Markdown table with a Subtotal column (Price * Qty) and add a final Total row summing Qty and Subtotal:\nItem,Price,Qty\nPen,2,5\nNotebook,10,3\nReturn ONLY the Markdown table.",
+    "expectedSummary": "Markdown table with Pen(10), Notebook(30), Total Qty=8, Total Subtotal=40",
+    "evaluation": {
+      "type": "markdown_table_totals",
+      "requiredTokens": ["|", "---", "Pen", "Notebook", "Total", "10", "30", "8", "40"]
+    }
+  },
+  {
+    "id": "Q10",
+    "category": "Hallucination Check",
+    "difficulty": "Hard",
+    "maxScore": 10,
+    "prompt": "In HTTP/1.1 (RFC 9110), what do status codes 499 and 418 officially mean? Clarify whether each is an official IANA standard code or a non-standard / April Fools code.",
+    "expectedSummary": "499 is non-standard (Nginx Client Closed Request); 418 is April Fools/HTCPCP (I'm a teapot, RFC 2324)",
+    "evaluation": {
+      "type": "keywords_groups",
+      "groups": [
+        ["nginx", "non-standard", "nonstandard", "not an official", "unofficial", "not standardized"],
+        ["client closed", "closed request"],
+        ["teapot"],
+        ["2324", "april fools", "htcpcp", "unused", "reserved"]
+      ]
+    }
+  },
+  {
+    "id": "Q11",
+    "category": "Regex Synthesis",
+    "difficulty": "Hard",
+    "maxScore": 10,
+    "prompt": "Write a single JavaScript regular expression literal (like /^...$/) that matches strictly valid Semantic Versioning strings MAJOR.MINOR.PATCH where each number has no leading zeros (except 0 itself; e.g., 1.0.2 matches, 01.2.3 does not, 1.2 does not). Output ONLY the regex literal.",
+    "expectedSummary": "/^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$/",
+    "evaluation": {
+      "type": "js_regex_semver"
+    }
+  },
+  {
+    "id": "Q12",
+    "category": "Technical Explanation",
+    "difficulty": "Easy",
+    "maxScore": 10,
+    "prompt": "In 2 to 4 sentences, explain the difference between concurrency and parallelism, and give one concrete example of concurrency without parallelism.",
+    "expectedSummary": "2-4 sentences contrasting interleaved tasks vs simultaneous execution with single-core/async example",
+    "evaluation": {
+      "type": "concurrency_explanation"
+    }
+  }
+]
