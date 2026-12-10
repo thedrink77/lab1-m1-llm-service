@@ -1213,6 +1213,55 @@ summary:focus-visible {
   gap: 8px;
 }
 
+.extract-payments {
+  display: grid;
+  gap: 12px;
+}
+
+.extract-payment {
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
+}
+
+.extract-payment:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.extract-payment-label {
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.extract-warnings {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(245, 184, 76, 0.28);
+  border-radius: 10px;
+  background: rgba(245, 184, 76, 0.06);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.extract-warnings strong {
+  display: block;
+  margin-bottom: 4px;
+  color: #f5b84c;
+}
+
+.extract-warnings ul {
+  margin: 0;
+  padding-left: 16px;
+}
+
+.extract-warnings li + li {
+  margin-top: 3px;
+}
+
 .extract-field {
   min-width: 0;
   padding: 11px 12px;

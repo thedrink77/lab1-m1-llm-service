@@ -180,13 +180,31 @@ $result | ConvertTo-Json
 {
   "name": "Rahul",
   "amount": 500,
-  "date": "2026-12-03"
+  "date": "2026-12-03",
+  "payments": [
+    {
+      "name": "Rahul",
+      "amount": 500,
+      "date": "2026-12-03"
+    }
+  ],
+  "warnings": []
 }
 ```
 
 `date` is normalized to ISO `YYYY-MM-DD`; when the text has no year, the
-current year is used. The response headers include `X-Provider` (which model
-answered) and `X-Cache` (`HIT` or `MISS`).
+current year is used. Relative words (`today`, `yesterday`, `tomorrow`) are
+resolved against the server date. An impossible date such as `30 February 2026`
+is never echoed back: it becomes `null` and a message is added to `warnings`.
+The same applies to vague dates such as `Diwali`, which cannot be resolved to an
+exact calendar day.
+
+`payments` contains one object per payer, so a sentence with two people returns
+two entries. The top-level `name` / `amount` / `date` fields are kept for
+existing clients and always mirror the first payment. Missing facts are
+`null`; a valid extraction with no facts returns `200` with nulls instead of a
+`502`. The response headers include `X-Provider` (which model answered) and
+`X-Cache` (`HIT` or `MISS`).
 
 ### `GET /health`
 

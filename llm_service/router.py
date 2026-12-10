@@ -8,6 +8,7 @@ import logging
 import re
 import time
 from dataclasses import dataclass
+from datetime import date
 from typing import Any, AsyncIterator, Iterable
 
 import httpx
@@ -153,7 +154,14 @@ class LLMRouter:
     def _messages(self, text: str) -> list[dict[str, str]]:
         messages: list[dict[str, str]] = []
         if self.system_prompt:
-            messages.append({"role": "system", "content": self.system_prompt})
+            today = date.today()
+            system_prompt = (
+                f"{self.system_prompt.rstrip()} "
+                f"Today is {today.isoformat()} ({today.strftime('%A')}). "
+                "Use this date when the user asks about today, yesterday or "
+                "tomorrow; do not rely on your training cutoff for it."
+            )
+            messages.append({"role": "system", "content": system_prompt})
         messages.append({"role": "user", "content": text})
         return messages
 
@@ -337,16 +345,15 @@ class LLMRouter:
                     max_tokens=min(provider.max_output_tokens, 1024),
                     temperature=0.0,
                 )
-                data = parse_extraction(raw)
+                data = parse_extraction(raw, source_text=text)
                 if data is None:
                     raise ProviderError(
                         provider.name,
                         f"model did not return valid JSON: {raw[:120]!r}",
                     )
-                if all(data.get(field) is None for field in ("name", "amount", "date")):
-                    raise ProviderError(
-                        provider.name, "JSON contained no extracted values"
-                    )
+                # A valid object with every field null is a real answer: the
+                # text did not contain the facts.  Returning 200 with nulls is
+                # clearer than failing over and finally reporting a 502.
                 if use_cache:
                     self.cache.set(
                         key,

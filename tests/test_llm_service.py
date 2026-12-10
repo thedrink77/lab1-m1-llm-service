@@ -89,13 +89,73 @@ class ExtractionParserTests(unittest.TestCase):
     def test_prose_before_json(self):
         raw = 'Here you go: {"name":"Priya Nair","amount":500,"date":"2025-03-07"}'
         result = parse_extraction(raw)
+        self.assertEqual(result["name"], "Priya Nair")
+        self.assertEqual(result["amount"], 500)
+        self.assertEqual(result["date"], "2025-03-07")
         self.assertEqual(
-            result,
-            {"name": "Priya Nair", "amount": 500, "date": "2025-03-07"},
+            result["payments"],
+            [{"name": "Priya Nair", "amount": 500, "date": "2025-03-07"}],
         )
+        self.assertEqual(result["warnings"], [])
 
     def test_invalid_json(self):
         self.assertIsNone(parse_extraction("not json at all"))
+
+    def test_multiple_payments(self):
+        raw = (
+            '{"payments": ['
+            '{"name": "Priya", "amount": 300, "date": "2026-12-09"},'
+            '{"name": "Arun", "amount": 300, "date": "2026-12-09"}'
+            "]}"
+        )
+        result = parse_extraction(raw)
+        self.assertEqual(len(result["payments"]), 2)
+        self.assertEqual(result["name"], "Priya")
+        self.assertEqual(result["payments"][1]["name"], "Arun")
+        self.assertEqual(result["amount"], 300)
+
+    def test_impossible_date_is_null_with_warning(self):
+        result = parse_extraction(
+            '{"name":"Rahul","amount":500,"date":"30 February 2026"}'
+        )
+        self.assertIsNone(result["date"])
+        self.assertIsNone(result["payments"][0]["date"])
+        self.assertTrue(
+            any("not a real calendar date" in item for item in result["warnings"])
+        )
+
+    def test_festival_date_is_not_invented(self):
+        result = parse_extraction(
+            '{"name":"Karthik","amount":"five hundred","date":"Diwali"}'
+        )
+        self.assertEqual(result["amount"], 500)
+        self.assertIsNone(result["date"])
+        self.assertTrue(
+            any("cannot be resolved" in item for item in result["warnings"])
+        )
+
+    def test_all_missing_values_is_a_valid_answer(self):
+        result = parse_extraction('{"name": null, "amount": null, "date": null}')
+        self.assertIsNotNone(result)
+        self.assertIsNone(result["name"])
+        self.assertIsNone(result["amount"])
+        self.assertIsNone(result["date"])
+        self.assertEqual(len(result["payments"]), 1)
+
+    def test_relative_date_uses_supplied_today(self):
+        result = parse_extraction(
+            '{"name":"Priya","amount":300,"date":"yesterday"}',
+            today=date(2026, 12, 10),
+        )
+        self.assertEqual(result["date"], "2026-12-09")
+
+    def test_two_digit_year_is_read_as_2026(self):
+        result = parse_extraction(
+            '{"name":"Meena","amount":"₹1,50,000","date":"07/08/26"}'
+        )
+        self.assertEqual(result["amount"], 150000)
+        self.assertEqual(result["date"], "2026-08-07")
+        self.assertTrue(any("DD/MM/YY" in item for item in result["warnings"]))
 
 
 class RouterTests(unittest.IsolatedAsyncioTestCase):
@@ -212,6 +272,25 @@ class RouterTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(AllProvidersFailed):
             await router.extract("nobody paid anything")
 
+    async def test_extract_accepts_all_null_result(self):
+        async def null_complete(client, provider, messages, **kwargs):
+            return '{"name": null, "amount": null, "date": null}'
+
+        router = LLMRouter(
+            [make_provider("backup")],
+            TTLCache(ttl_s=60),
+            client=None,
+            system_prompt="",
+            cache_replay_delay_s=0,
+            stream_fn=fake_stream,
+            complete_fn=null_complete,
+        )
+        result = await router.extract("someone paid something")
+        self.assertIsNone(result.data["name"])
+        self.assertIsNone(result.data["amount"])
+        self.assertIsNone(result.data["date"])
+        self.assertEqual(result.attempts, [])
+
 
 class ApiTests(unittest.TestCase):
     def test_browser_ui_and_assets_are_served(self):
@@ -267,6 +346,8 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(extract.status_code, 200)
             self.assertEqual(extract.json()["name"], "Rahul")
             self.assertEqual(extract.json()["amount"], 500)
+            self.assertEqual(len(extract.json()["payments"]), 1)
+            self.assertIn("warnings", extract.json())
 
             health = client.get("/health")
             self.assertEqual(health.status_code, 200)

@@ -16,6 +16,7 @@ import json
 import logging
 import os
 from contextlib import asynccontextmanager
+from datetime import date as DateType
 from pathlib import Path
 from typing import AsyncIterator
 
@@ -102,10 +103,20 @@ class ExtractRequest(BaseModel):
         return value
 
 
+class PaymentResponse(BaseModel):
+    name: str | None = None
+    amount: int | float | None = None
+    date: DateType | None = None
+
+
 class ExtractionResponse(BaseModel):
-    name: str | None
-    amount: int | float | None
-    date: str | None
+    # Original single-payment fields, kept for existing clients.
+    name: str | None = None
+    amount: int | float | None = None
+    date: DateType | None = None
+    # New: one entry per payer, plus any validation warnings.
+    payments: list[PaymentResponse] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
 
 
 @asynccontextmanager

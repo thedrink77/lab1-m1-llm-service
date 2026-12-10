@@ -768,24 +768,54 @@
       head.append(makePill(formatLatency(metadata.latencyMs)));
     }
 
-    const fields = createEl("div", "extract-fields");
-    const rows = [
-      ["Name", missingValue(data.name) ? null : String(data.name)],
-      ["Amount", displayAmount(data.amount)],
-      ["Date", missingValue(data.date) ? "Not found" : String(data.date)],
-    ];
-    rows.forEach(([label, value]) => {
-      const field = createEl("div", "extract-field");
-      const strong = createEl("strong", value === "Not found" ? "is-missing" : "", value);
-      field.append(createEl("span", "", label), strong);
-      fields.append(field);
-    });
+    function appendFields(container, payment) {
+      const rows = [
+        ["Name", missingValue(payment.name) ? null : String(payment.name)],
+        ["Amount", displayAmount(payment.amount)],
+        ["Date", missingValue(payment.date) ? "Not found" : String(payment.date)],
+      ];
+      rows.forEach(([label, value]) => {
+        const field = createEl("div", "extract-field");
+        const strong = createEl("strong", value === "Not found" ? "is-missing" : "", value);
+        field.append(createEl("span", "", label), strong);
+        container.append(field);
+      });
+    }
+
+    const payments = Array.isArray(data.payments) ? data.payments : [];
+    if (payments.length > 1) {
+      const stack = createEl("div", "extract-payments");
+      payments.forEach((payment, index) => {
+        const group = createEl("div", "extract-payment");
+        group.append(createEl("div", "extract-payment-label", `Payment ${index + 1}`));
+        const fields = createEl("div", "extract-fields");
+        appendFields(fields, payment);
+        group.append(fields);
+        stack.append(group);
+      });
+      els.extractResult.append(head, stack);
+    } else {
+      const fields = createEl("div", "extract-fields");
+      appendFields(fields, payments[0] || data);
+      els.extractResult.append(head, fields);
+    }
+
+    if (Array.isArray(data.warnings) && data.warnings.length) {
+      const warningBox = createEl("div", "extract-warnings");
+      warningBox.append(createEl("strong", "", "Validation notes"));
+      const list = createEl("ul");
+      data.warnings.forEach((warning) => {
+        list.append(createEl("li", "", String(warning)));
+      });
+      warningBox.append(list);
+      els.extractResult.append(warningBox);
+    }
 
     const details = createEl("details", "raw-json");
     details.append(createEl("summary", "", "View raw JSON"));
     details.append(createEl("pre", "", JSON.stringify(data, null, 2)));
 
-    els.extractResult.append(head, fields, details);
+    els.extractResult.append(details);
   }
 
   function renderExtractError(message, attempts = []) {

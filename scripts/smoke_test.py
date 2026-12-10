@@ -85,10 +85,13 @@ async def main() -> int:
             )
             extraction.raise_for_status()
             extracted = extraction.json()
+            payments = extracted.get("payments")
             _check(
-                set(extracted) == {"name", "amount", "date"}
-                and extracted["name"] == "Rahul"
-                and extracted["amount"] == 500,
+                extracted.get("name") == "Rahul"
+                and extracted.get("amount") == 500
+                and isinstance(payments, list)
+                and payments[:1]
+                and payments[0].get("name") == "Rahul",
                 "POST /extract",
                 f"{extracted} provider={extraction.headers.get('X-Provider')} "
                 f"cache={extraction.headers.get('X-Cache')}",
