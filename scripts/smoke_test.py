@@ -97,6 +97,40 @@ async def main() -> int:
                 f"cache={extraction.headers.get('X-Cache')}",
             )
 
+            answer = await client.post(
+                f"{base}/answer",
+                json={
+                    "question": "How many credits does Discrete Structures carry?",
+                    "history": [],
+                },
+            )
+            answer.raise_for_status()
+            answer_data = answer.json()
+            citations = answer_data.get("citations") or []
+            _check(
+                answer_data.get("found") is True
+                and bool(citations)
+                and citations[0].get("page") in {3, 42},
+                "POST /answer (answerable)",
+                f"citations={len(citations)} "
+                f"gate={answer.headers.get('X-Gate-Score')} "
+                f"provider={answer.headers.get('X-Provider')}",
+            )
+
+            unknown = await client.post(
+                f"{base}/answer",
+                json={"question": "What is the hostel fee?", "history": []},
+            )
+            unknown.raise_for_status()
+            unknown_data = unknown.json()
+            _check(
+                unknown_data.get("found") is False
+                and unknown_data.get("citations") == [],
+                "POST /answer (IDK gate)",
+                f"answer={unknown_data.get('answer')!r} "
+                f"gate={unknown.headers.get('X-Gate-Score')}",
+            )
+
             marker = uuid.uuid4().hex[:8]
             message = f"Reply with the single word OK. Smoke test {marker}."
             chat = await client.post(

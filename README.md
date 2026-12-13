@@ -1,14 +1,15 @@
-# Lab 1 M1 — Resilient LLM Service
+# Lab 1 M1 + Lab 2 M2 — Resilient LLM Service and Syllabus RAG
 
-A small FastAPI backend that other programs call to ask an AI model a question.
-It hides unreliable free models behind a **Gemini → Groq → NVIDIA** fallback
-chain, streams answers word by word, extracts clean data from messy text, and
-caches repeated questions. It also serves a temporary browser playground at `/`
-so the deployed backend can be tested without a separate frontend service.
+A FastAPI backend built for two labs. **Lab 1** hides unreliable free models
+behind a **Gemini → Groq → NVIDIA** fallback chain, streams answers word by
+word, extracts clean data from messy text, caches repeated questions, and serves
+a browser playground. **Lab 2** adds document question answering over public
+syllabus PDFs: hybrid retrieval, reranking, a calibrated “I don't know” gate,
+and page-level citations.
 
 > The original Node.js benchmark harness is still in the repo and is documented
 > separately in [`README.benchmark.md`](README.benchmark.md). It is not part of
-> the M1 service.
+> the M1/M2 service.
 
 **Live deployment:** <https://lab1-m1-llm-service.onrender.com/>
 
@@ -18,11 +19,241 @@ so the deployed backend can be tested without a separate frontend service.
 | --- | --- | --- |
 | Streaming chat | `POST /chat` | Sends the answer back as Server-Sent Events, one word at a time, like ChatGPT. |
 | Structured extraction | `POST /extract` | Turns messy text such as “Rahul paid 500 rupees on 3 Dec” into `{"name":"Rahul","amount":500,"date":"2026-12-03"}`. |
+| Document Q&A | `POST /answer` | Answers a syllabus question from the indexed PDFs with page citations, or returns the exact “I don't know” response when the gate is not confident. |
 | Fallback router | internal | Tries Gemini first, then Groq, then NVIDIA. A missing key (provider skipped), timeout, rate limit, HTTP error, empty answer or invalid JSON moves on to the next provider. |
 | Cache | internal | The same normalized question returns the saved answer instead of spending quota again. TTL and size are configurable. |
 | Browser playground | `GET /` | A temporary chat/extract UI served by the same FastAPI process, with live fallback and cache indicators. No Node build step. |
 
+## Lab 2 — Chat with your document
+
+`POST /answer` answers questions about the public **Sairam AI & DS Syllabus
+(Regulations 2024)**. It returns page citations for every answer and refuses to
+guess: when the best reranked passage is below a calibrated threshold it
+returns the exact “I don't know” sentence, `found: false`, no citations, and
+does not call the answer model.
+
+### API contract
+
+Request body — exactly `question` and `history`:
+
+```json
+{
+  "question": "How many periods are allotted to it?",
+  "history": [
+    {
+      "role": "user",
+      "content": "Which module of Discrete Structures covers graphs?"
+    },
+    {
+      "role": "assistant",
+      "content": "Module 4 of Discrete Structures (24BSMA201) covers graphs."
+    }
+  ]
+}
+```
+
+Response body — exactly `answer`, `found`, `citations`:
+
+```json
+{
+  "answer": "Module 4 of Discrete Structures (24BSMA201) is allotted 12 periods.",
+  "found": true,
+  "citations": [
+    {
+      "source": "AI-DS Syllabus R2024 (digital PDF)",
+      "page": 42,
+      "quote": "Periods: 12."
+    }
+  ]
+}
+```
+
+`history` accepts only `user` / `assistant` messages, at most 12 messages of
+8,000 characters each. Extra request fields are rejected with `422`. A
+successful response also carries `X-Provider`, `X-Cache`, `X-Latency-Ms`,
+`X-Gate-Score` and `X-Retrieval-Chunks` headers.
+
+Unanswerable example:
+
+```json
+{
+  "answer": "I don't know. I could not find this in the document.",
+  "found": false,
+  "citations": []
+}
+```
+
+PowerShell:
+
+```powershell
+$body = @{
+  question = "How many credits does Discrete Structures (24BSMA201) carry?"
+  history  = @()
+} | ConvertTo-Json -Depth 5 -Compress
+
+$body | curl.exe -X POST http://127.0.0.1:8000/answer `
+  -H "Content-Type: application/json" `
+  --data-binary "@-"
+```
+
+### Document set
+
+Only these pages are indexed; the source PDFs are in `data/source/`.
+
+| Source | Pages | Course / content |
+| --- | --- | --- |
+| Digital PDF | 3 | Semester I and II curriculum tables |
+| Digital PDF | 6–8 | Communicative English (24HSEN101) |
+| Digital PDF | 42–44 | Discrete Structures (24BSMA201) |
+| Digital PDF | 45–47 | Physics for Information Science (24BSPH203) |
+| Signed scan | 9–11 | Matrices and Calculus (24BSMA101) |
+
+The digital and scanned page ranges do not overlap, so `[p.N]` is unambiguous.
+Source URLs:
+
+- <https://sairam.edu.in/wp-content/uploads/2026/09/Final-R-2024-V-1.1-AIDS-SYLLABUS-BOOK-22.09.2026-3.pdf>
+- <https://sairam.edu.in/wp-content/uploads/2026/10/R-2024-V1.1-AI-DS-SYLLABUS-BOOK-SIGNED-COPY.pdf>
+
+### Architecture
+
+```text
+POST /answer {question, history}
+  |
+  v
+history? -- yes --> rewrite follow-up into a standalone query (fallback router)
+  |
+  v
+BM25 top-20 --------+
+                     +--> RRF (k=60) --> NVIDIA rerank top-5
+Gemini vector top-20-+                         |
+                                               v
+                                   best rerank score < -2.40?
+                                       | yes                 | no
+                                       v                     v
+                          "I don't know" (no answer call)   answer model
+                                                             |
+                                                             v
+                                             citations from sent chunks only
+```
+
+### Parsing and chunking
+
+The ingest step is separate from the deployed API. It uses PyMuPDF for reading
+order, pdfplumber for tables, RapidOCR for the signed scan, and Gemini
+`gemini-embedding-001` for 768-dimensional vectors.
+
+- **Digital pages:** PyMuPDF sees 11,954 characters; pdfplumber sees 15,604 and
+  finds **8 tables / 72 rows**. Page 3 is a table-only page (PyMuPDF: 0
+  characters), so table extraction is mandatory.
+- **Tables:** every detected table becomes **one atomic chunk**, even when it is
+  larger than the normal target (the largest table chunks are 204 and 277
+  words). Tables are never split across chunks.
+- **Scans:** RapidOCR reads pages 9–11 at a mean confidence of 0.97 (157 boxes,
+  17.9 seconds). Gemini vision was used only as a cross-check: a verbatim
+  transcription request was refused with `finishReason: RECITATION`, while
+  targeted extraction of the course code, credits and module titles succeeded.
+- **Chunks:** 120-word target, 30-word overlap, section-aware boundaries.
+  Each chunk is prefixed with `[source | p.N | course > section]`. The final
+  index has **61 chunks** (53 text, 8 table) across 13 pages.
+- **No runtime PDF dependencies:** the deployed service loads the committed
+  `data/index/{chunks.json,vectors.npy,manifest.json}`. PyMuPDF, pdfplumber and
+  RapidOCR live in `requirements-ingest.txt`.
+
+### Retrieval, gate and citations
+
+1. **Rewrite.** With history, the last 8 messages are rewritten into one
+   standalone question. A failed rewrite falls back to the original question.
+2. **Retrieve.** BM25 top-20 and Gemini cosine top-20 are fused by reciprocal
+   rank fusion (`k=60`), keeping 20 candidates.
+3. **Rerank.** NVIDIA `nvidia/nemotron-3.5-rerank-8b` scores the candidates on
+   the full chunk text (header + body), then keeps the top 5.
+4. **Gate.** The best rerank score is compared with
+   `RAG_GATE_THRESHOLD=-2.40`. Below it, `/answer` returns the exact IDK string
+   and no answer-model call. If reranking itself fails, a vector-similarity
+   gate (`0.55`) is used instead.
+5. **Cite.** Citations are created only from the five sent chunks. The model's
+   excerpt markers are validated against the chunk text; unsupported markers
+   fall back to the sent chunk with the strongest answer overlap. Quotes are
+   exact substrings, one per page, at most three. Invented page numbers in the
+   answer are removed.
+
+### Golden set
+
+`golden.json` has exactly 30 questions: **12 text, 6 table, 6 scan, 6
+unanswerable**. Two questions (`T04`, `SC02`) include history and test pronoun
+resolution. Checks use `must_contain` groups and valid `expected_pages`; see
+[`REPORT.md`](REPORT.md) for the full list and per-question gate scores.
+
+### Evaluation results
+
+Full 30-question local run, one run per question, same answer model for both
+pipelines:
+
+| Metric | Baseline (BM25 top-5, no gate) | Improved | 
+| --- | ---: | ---: |
+| Retrieval hit@5 | 0.917 | **1.000** |
+| Citation score | 0.750 | **1.000** |
+| Citation precision | 0.600 | **1.000** |
+| Answer accuracy | 0.792 | **1.000** |
+| IDK accuracy | 0.167 | **1.000** |
+| False IDK rate | 0.000 | 0.000 |
+| Latency p50 / p95 | 572 / 766 ms | 1,736 / 3,546 ms |
+| Prompt / completion tokens | 17,568 / 1,293 | 20,942 / 862 |
+| Rerank tokens | 0 | 98,475 |
+| Estimated answer cost | $0.002274 | $0.002439 |
+| **Overall score** | **0.656** | **1.000** |
+
+The gate range on this index is **−2.063 … −1.260** for answerable questions
+and **−3.514 … −2.697** for unanswerable ones. All six unanswerable questions
+returned the exact IDK string with zero completion tokens. Full details,
+per-type breakdown and error analysis: [`REPORT.md`](REPORT.md).
+
+### CI gate
+
+[`.github/workflows/eval.yml`](.github/workflows/eval.yml) runs on every push
+and pull request:
+
+1. `python -m pytest -q`
+2. `python eval.py --n 10 --min-score 0.70`
+3. Upload `reports/eval_results.json` as an artifact.
+
+The 10-question sample is deterministic and proportional: 4 text, 2 table,
+2 scan, 2 unanswerable. A manual `workflow_dispatch` accepts `min_score`; using
+`0.99` produces a red gate without changing code.
+
+Green run (score 1.000 ≥ 0.70):
+
+![Green GitHub Actions run](docs/ci-green.png)
+
+Red run (same code, `min_score=0.99`):
+
+![Red GitHub Actions run](docs/ci-red.png)
+
+### Rebuilding and evaluating
+
+```powershell
+# Rebuild the index from the public PDFs (only needed when pages change)
+pip install -r requirements-ingest.txt
+python scripts/ingest.py
+
+# Runtime and tests
+pip install -r requirements-dev.txt
+python -m pytest -q
+
+# Full evaluation (needs the three provider keys)
+python eval.py --n 30 --min-score 0.70
+
+# CI-sized gate
+python eval.py --n 10 --min-score 0.70
+```
+
+`reports/` is git-ignored. The index is small and committed so Render does not
+need the ingest dependencies.
+
+## Lab 1 — Resilient LLM service
+
 ### Request flow
+
 
 ```text
 client
@@ -67,7 +298,8 @@ Open:
 - Health: <http://127.0.0.1:8000/health>
 
 Keys are read from `.env` (already git-ignored) or from real environment
-variables. Never commit `.env`.
+variables. Never commit `.env`. The committed `data/index/` makes `/answer`
+available immediately; run `scripts/ingest.py` only if the source pages change.
 
 ### One-command local smoke test
 
@@ -78,7 +310,8 @@ python scripts/smoke_test.py
 ```
 
 It checks `/health`, the browser UI, `/extract`, non-streaming `/chat`,
-streaming `/chat`, and a cache hit. Expected output ends with
+streaming `/chat`, a cache hit, and both `/answer` cases (answerable with
+citations, and the IDK gate). Expected output ends with
 `All smoke checks passed.`
 
 ## Browser playground (temporary)
@@ -209,7 +442,8 @@ existing clients and always mirror the first payment. Missing facts are
 ### `GET /health`
 
 Shows the fallback order, whether each provider is configured (never the key
-itself), and cache statistics.
+itself), cache statistics, and the Lab 2 RAG status: whether the index loaded,
+chunk count, embedding/rerank models and the gate threshold.
 
 ### `DELETE /cache`
 
@@ -252,7 +486,7 @@ Notes:
 
 ## Configuration
 
-The service reuses the existing `.env` keys (Gemini, Groq, NVIDIA) and adds:
+Lab 1 reuses the existing `.env` keys (Gemini, Groq, NVIDIA) and these settings:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -265,6 +499,26 @@ The service reuses the existing `.env` keys (Gemini, Groq, NVIDIA) and adds:
 | `ALLOWED_ORIGINS` | empty | Comma-separated CORS origins for an optional separately hosted page. The bundled UI needs no CORS. |
 | `GROQ_REASONING_EFFORT` | `low` | Keeps Groq reasoning short. |
 | `NVIDIA_DISABLE_THINKING` | `true` | Disables Nemotron hidden reasoning. |
+
+Lab 2 adds:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `RAG_ENABLED` | `true` | Set `false` to skip loading the index; `/answer` then returns `503`. |
+| `RAG_INDEX_DIR` | `data/index` | Directory with `chunks.json`, `vectors.npy`, `manifest.json`. |
+| `RAG_EMBEDDING_MODEL` | `gemini-embedding-001` | Query embedding model. |
+| `RAG_EMBEDDING_DIM` | `768` | Must match the committed vectors. |
+| `RAG_RERANK_MODEL` | `nvidia/nemotron-3.5-rerank-8b` | NVIDIA reranker. |
+| `RAG_GATE_THRESHOLD` | `-2.40` | Best-rerank-score cutoff for the IDK gate. |
+| `RAG_VECTOR_GATE_THRESHOLD` | `0.55` | Fallback gate if the reranker is unavailable. |
+| `RAG_BM25_TOP_K` / `RAG_VECTOR_TOP_K` | `20` / `20` | Per-retriever candidate count. |
+| `RAG_RRF_K` / `RAG_FUSED_TOP_K` | `60` / `20` | RRF constant and fused candidate count. |
+| `RAG_FINAL_TOP_K` | `5` | Chunks sent to the answer model. |
+| `RAG_ANSWER_MAX_TOKENS` | `700` | Answer-model cap. |
+| `RAG_REWRITE_MAX_TOKENS` | `160` | Follow-up rewrite cap. |
+| `RAG_MAX_HISTORY_MESSAGES` | `8` | History messages used by the rewriter. |
+| `RAG_CACHE_TTL_S` / `RAG_CACHE_MAX_ENTRIES` | `3600` / `512` | Answer cache. |
+| `RAG_COST_INPUT_PER_1M` / `RAG_COST_OUTPUT_PER_1M` | `0.10` / `0.40` | Cost estimate used by `eval.py`. |
 
 Provider model names, keys, base URLs, temperatures and token limits stay in
 the existing `GEMINI_*`, `GROQ_*`, `NVIDIA_*` variables.
@@ -335,27 +589,54 @@ llm_service/
   router.py                   fallback chain, cache integration, word events
   extraction.py               extraction prompt, JSON parsing, date/amount cleanup
   cache.py                    bounded TTL cache
+rag/
+  config.py                   Lab 2 settings and the calibrated gate threshold
+  index.py                    index loader, BM25, vector search and RRF
+  embeddings.py               Gemini query embeddings
+  rerank.py                   NVIDIA reranker client
+  rewrite.py                  follow-up -> standalone question
+  pipeline.py                 /answer pipeline, gate, citation validation
+  baseline.py                 BM25-only baseline used by eval.py
 static/
   index.html                  temporary browser playground
   styles.css                  responsive dark UI
   app.js                      SSE chat, extraction, health and fallback UI
   favicon.svg
-requirements.txt
+data/
+  source/                     public digital + signed syllabus PDFs
+  index/chunks.json           61 committed chunks (text + atomic tables)
+  index/vectors.npy           61 x 768 Gemini embeddings
+  index/manifest.json         model names, dimensions, pages and chunk hash
+  ingest/                     page map and parser comparison evidence
+scripts/
+  ingest.py                   parse PDFs, OCR scans, chunk, embed, write index
+  measure_latency.py          fills the README latency table
+  smoke_test.py               end-to-end check against a running server
+tests/
+  test_llm_service.py         19 Lab 1 unit/integration tests
+  test_rag.py                 15 Lab 2 tests
+eval.py                       baseline vs improved evaluation and CI score gate
+golden.json                   30-question golden set with expected pages/checks
+REPORT.md                     Lab 2 evaluation report and error analysis
+.github/workflows/eval.yml    tests + 10-question RAG eval gate
+docs/ci-green.png             green Actions screenshot used by this README
+docs/ci-red.png               red Actions screenshot used by this README
+requirements.txt              runtime (no PDF/OCR packages)
+requirements-dev.txt          runtime + pytest
+requirements-ingest.txt       PyMuPDF, pdfplumber, RapidOCR, numpy, httpx
 Dockerfile
 render.yaml                   one-service Render Blueprint (backend + UI)
-.dockerignore
-scripts/measure_latency.py    fills the README latency table
-scripts/smoke_test.py         end-to-end check against a running server
-tests/test_llm_service.py     12 unit/integration tests (no live API calls)
 README.benchmark.md           legacy Node benchmark harness documentation
 ```
 
 ## Tests
 
 ```powershell
-python -m unittest discover -s tests -p "test_*.py" -v
+python -m pytest -q
 ```
 
 The tests use fake providers, so they do not spend API quota. They cover cache
 hits/expiry, fallback on provider errors, invalid-JSON fallback, extraction
-normalization, SSE formatting, and the FastAPI endpoints.
+normalization, SSE formatting, the Lab 1 endpoints, and the Lab 2 pipeline:
+BM25/RRF, follow-up rewriting, gate short-circuiting, citations from sent
+chunks, page sanitization, `/answer` validation, `503` handling and `/health`.

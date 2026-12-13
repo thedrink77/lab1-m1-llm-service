@@ -46,3 +46,17 @@ services:
         value: "512"
       - key: LOG_LEVEL
         value: INFO
+
+      # Lab 2: the committed index is loaded from data/index.
+      - key: RAG_ENABLED
+        value: "true"
+      - key: RAG_EMBEDDING_MODEL
+        value: gemini-embedding-001
+      - key: RAG_RERANK_MODEL
+        value: nvidia/nemotron-3.5-rerank-8b
+      - key: RAG_GATE_THRESHOLD
+        value: "-2.40"
+      - key: RAG_FINAL_TOP_K
+        value: "5"
+      - key: RAG_ANSWER_MAX_TOKENS
+        value: "700"

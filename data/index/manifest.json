@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "created_at": "2026-12-13T15:48:19+00:00",
+  "embedding_model": "gemini-embedding-001",
+  "embedding_dim": 768,
+  "normalised": true,
+  "chunk_hash": "9fd2ee9749d56d22f0fe529428284661f0bd5c0fb0f1a04518411a92abaf3987",
+  "chunk_count": 61,
+  "vector_shape": [
+    61,
+    768
+  ],
+  "sources": [
+    "AI-DS Syllabus R2024 (digital PDF)",
+    "AI-DS Syllabus R2024 (signed scan)"
+  ],
+  "pages": [
+    [
+      "digital",
+      3
+    ],
+    [
+      "digital",
+      6
+    ],
+    [
+      "digital",
+      7
+    ],
+    [
+      "digital",
+      8
+    ],
+    [
+      "digital",
+      42
+    ],
+    [
+      "digital",
+      43
+    ],
+    [
+      "digital",
+      44
+    ],
+    [
+      "digital",
+      45
+    ],
+    [
+      "digital",
+      46
+    ],
+    [
+      "digital",
+      47
+    ],
+    [
+      "signed",
+      9
+    ],
+    [
+      "signed",
+      10
+    ],
+    [
+      "signed",
+      11
+    ]
+  ],
+  "chunking": {
+    "target_words": 120,
+    "overlap_words": 30,
+    "tables_atomic": true
+  },
+  "retrieval": {
+    "bm25_top_k": 20,
+    "vector_top_k": 20,
+    "rrf_k": 60,
+    "fused_top_k": 20,
+    "rerank_model": "nvidia/nemotron-3.5-rerank-8b",
+    "final_top_k": 5
+  },
+  "parser_comparison": "data/ingest/parse_comparison.json"
+}

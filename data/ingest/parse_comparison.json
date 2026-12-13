@@ -1,0 +1,140 @@
+{
+  "digital_pages": [
+    {
+      "page": 3,
+      "tables": 2,
+      "table_rows": 39,
+      "pdfplumber_chars": 1672,
+      "pymupdf_chars": 0
+    },
+    {
+      "page": 6,
+      "tables": 1,
+      "table_rows": 4,
+      "pdfplumber_chars": 1787,
+      "pymupdf_chars": 1576
+    },
+    {
+      "page": 7,
+      "tables": 0,
+      "table_rows": 0,
+      "pdfplumber_chars": 1689,
+      "pymupdf_chars": 1586
+    },
+    {
+      "page": 8,
+      "tables": 1,
+      "table_rows": 7,
+      "pdfplumber_chars": 1136,
+      "pymupdf_chars": 794
+    },
+    {
+      "page": 42,
+      "tables": 1,
+      "table_rows": 4,
+      "pdfplumber_chars": 1355,
+      "pymupdf_chars": 1121
+    },
+    {
+      "page": 43,
+      "tables": 0,
+      "table_rows": 0,
+      "pdfplumber_chars": 1484,
+      "pymupdf_chars": 1382
+    },
+    {
+      "page": 44,
+      "tables": 1,
+      "table_rows": 7,
+      "pdfplumber_chars": 1369,
+      "pymupdf_chars": 1025
+    },
+    {
+      "page": 45,
+      "tables": 1,
+      "table_rows": 4,
+      "pdfplumber_chars": 1885,
+      "pymupdf_chars": 1638
+    },
+    {
+      "page": 46,
+      "tables": 0,
+      "table_rows": 0,
+      "pdfplumber_chars": 1908,
+      "pymupdf_chars": 1818
+    },
+    {
+      "page": 47,
+      "tables": 1,
+      "table_rows": 7,
+      "pdfplumber_chars": 1319,
+      "pymupdf_chars": 1014
+    }
+  ],
+  "scan_pages": [
+    {
+      "page": 9,
+      "ocr_seconds": 6.37,
+      "ocr_boxes": 62,
+      "ocr_kept_lines": 51,
+      "ocr_mean_confidence": 0.977
+    },
+    {
+      "page": 10,
+      "ocr_seconds": 6.22,
+      "ocr_boxes": 41,
+      "ocr_kept_lines": 33,
+      "ocr_mean_confidence": 0.985
+    },
+    {
+      "page": 11,
+      "ocr_seconds": 5.32,
+      "ocr_boxes": 54,
+      "ocr_kept_lines": 45,
+      "ocr_mean_confidence": 0.949
+    }
+  ],
+  "generated_at": "2026-12-13T15:47:34+00:00",
+  "chunks": {
+    "total": 61,
+    "table_chunks": 8,
+    "text_chunks": 53,
+    "target_words": 120,
+    "overlap_words": 30,
+    "max_text_words": 107,
+    "min_text_words": 2
+  },
+  "digital_text": {
+    "pymupdf_chars": 11954,
+    "pdfplumber_chars": 15604
+  },
+  "tables": {
+    "pages_with_tables": [
+      3,
+      6,
+      8,
+      42,
+      44,
+      45,
+      47
+    ],
+    "tables_detected": 8,
+    "rows_detected": 72
+  },
+  "scans": {
+    "pages": [
+      9,
+      10,
+      11
+    ],
+    "ocr_boxes": 157,
+    "ocr_mean_confidence": 0.97,
+    "ocr_seconds": 17.91,
+    "vision_probe": {
+      "model": "gemini-3.5-flash-lite",
+      "verbatim_transcription": "RECITATION (blocked)",
+      "targeted_extraction": "STOP (course code, credits and module titles returned)",
+      "note": "Gemini vision was useful as a cross-check but refused a verbatim transcription because the page resembles a copyrighted syllabus. RapidOCR was chosen for the index so every citation quote comes from text that can be traced back to the page."
+    }
+  }
+}

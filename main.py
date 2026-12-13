@@ -1,11 +1,12 @@
-"""FastAPI entrypoint for the Lab 1 (M1) resilient LLM service.
+"""FastAPI entrypoint for the Lab 1 resilient LLM service and Lab 2 RAG API.
 
 Endpoints
 ---------
 GET  /         Temporary browser playground (static/index.html).
 POST /chat     Stream an answer word by word (SSE), with fallback + cache.
 POST /extract  Extract {name, amount, date} from messy text, with fallback + cache.
-GET  /health   Provider configuration and cache statistics.
+POST /answer   Answer a syllabus question with page citations or an "I don't know".
+GET  /health   Provider, cache and RAG index status.
 DELETE /cache  Clear the in-memory cache.
 """
 
@@ -18,14 +19,14 @@ import os
 from contextlib import asynccontextmanager
 from datetime import date as DateType
 from pathlib import Path
-from typing import AsyncIterator
+from typing import AsyncIterator, Literal
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from llm_service import __version__
 from llm_service.cache import TTLCache
@@ -40,6 +41,7 @@ from llm_service.router import (
     MetaEvent,
     TokenEvent,
 )
+from rag import RAGPipeline, RagUnavailable, build_pipeline, get_rag_settings
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO").upper(),
@@ -119,6 +121,45 @@ class ExtractionResponse(BaseModel):
     warnings: list[str] = Field(default_factory=list)
 
 
+class HistoryMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: Literal["user", "assistant"]
+    content: str = Field(..., min_length=1, max_length=8000)
+
+
+class AnswerRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    question: str = Field(
+        ...,
+        min_length=1,
+        max_length=2000,
+        examples=["How many credits does Discrete Structures carry?"],
+    )
+    history: list[HistoryMessage] = Field(default_factory=list, max_length=12)
+
+    @field_validator("question")
+    @classmethod
+    def question_must_not_be_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("question must not be blank")
+        return value
+
+
+class CitationModel(BaseModel):
+    source: str
+    page: int
+    quote: str
+
+
+class AnswerResponse(BaseModel):
+    answer: str
+    found: bool
+    citations: list[CitationModel] = Field(default_factory=list)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
@@ -139,6 +180,33 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.settings = settings
     app.state.cache = cache
     app.state.router = router
+    app.state.rag = None
+
+    rag_settings = get_rag_settings()
+    if rag_settings.enabled:
+        gemini = settings.provider("gemini")
+        nvidia = settings.provider("nvidia")
+        try:
+            rag = build_pipeline(
+                rag_settings,
+                router,
+                cache,
+                client,
+                gemini_api_key=gemini.api_key if gemini else "",
+                nvidia_api_key=nvidia.api_key if nvidia else "",
+            )
+            app.state.rag = rag
+            logger.info(
+                "RAG ready: %s chunks | embed=%s | rerank=%s | gate=%.3f",
+                len(rag.index.chunks),
+                rag_settings.embedding_model,
+                rag_settings.rerank_model,
+                rag_settings.gate_threshold,
+            )
+        except Exception:  # noqa: BLE001 - /answer must not break /chat
+            logger.exception(
+                "RAG index could not be loaded; /answer will return 503"
+            )
 
     logger.info(
         "starting service v%s | fallback order: %s",
@@ -161,10 +229,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(
-    title="Lab 1 M1 - Resilient LLM Service",
+    title="Lab 1 + Lab 2 - Resilient LLM Service and Syllabus RAG",
     description=(
-        "Streaming chat with Gemini -> Groq -> NVIDIA fallback, "
-        "structured extraction, and a TTL cache."
+        "Streaming chat with Gemini -> Groq -> NVIDIA fallback, structured "
+        "extraction, a TTL cache, and document question answering with "
+        "hybrid retrieval, reranking, a confidence gate and page citations."
     ),
     version=__version__,
     lifespan=lifespan,
@@ -177,7 +246,13 @@ if APP_SETTINGS.allowed_origins:
         allow_credentials=False,
         allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
         allow_headers=["Content-Type"],
-        expose_headers=["X-Provider", "X-Cache", "X-Latency-Ms"],
+        expose_headers=[
+            "X-Provider",
+            "X-Cache",
+            "X-Latency-Ms",
+            "X-Gate-Score",
+            "X-Retrieval-Chunks",
+        ],
     )
 
 if STATIC_DIR.is_dir():
@@ -250,14 +325,15 @@ async def root() -> Response:
         return FileResponse(index)
     return JSONResponse(
         {
-            "service": "Lab 1 M1 - Resilient LLM Service",
+            "service": "Lab 1 + Lab 2 - Resilient LLM Service and Syllabus RAG",
             "version": __version__,
             "docs": "/docs",
             "health": "/health",
             "endpoints": {
                 "POST /chat": "Streaming chat (SSE) with fallback and cache",
                 "POST /extract": "Extract name, amount and date as JSON",
-                "GET /health": "Provider and cache status",
+                "POST /answer": "Syllabus Q&A with page citations and an IDK gate",
+                "GET /health": "Provider, cache and RAG status",
                 "DELETE /cache": "Clear the in-memory cache",
             },
         }
@@ -268,10 +344,20 @@ async def root() -> Response:
 async def health(request: Request) -> dict[str, object]:
     router: LLMRouter = request.app.state.router
     settings = request.app.state.settings
+    rag: RAGPipeline | None = getattr(request.app.state, "rag", None)
+    rag_settings = get_rag_settings()
     return {
         "status": "ok",
         "version": __version__,
         "fallback_order": [provider.name for provider in router.providers],
+        "rag": {
+            "enabled": rag_settings.enabled,
+            "index_loaded": rag is not None,
+            "chunks": len(rag.index.chunks) if rag is not None else 0,
+            "embedding_model": rag_settings.embedding_model,
+            "rerank_model": rag_settings.rerank_model,
+            "gate_threshold": rag_settings.gate_threshold,
+        },
         "providers": [
             {
                 "name": provider.name,
@@ -365,6 +451,59 @@ async def extract(
     response.headers["X-Cache"] = "HIT" if result.cached else "MISS"
     response.headers["X-Latency-Ms"] = str(result.latency_ms)
     return ExtractionResponse(**result.data)
+
+
+@app.post(
+    "/answer",
+    response_model=AnswerResponse,
+    tags=["answer"],
+    responses={
+        503: {"description": "RAG index or answer model is not available"},
+        502: {"description": "All answer-model providers failed"},
+    },
+)
+async def answer(
+    payload: AnswerRequest, request: Request, response: Response
+) -> AnswerResponse:
+    """Answer a question using only the indexed syllabus pages."""
+
+    rag: RAGPipeline | None = getattr(request.app.state, "rag", None)
+    if rag is None:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "The RAG index is not loaded. Run scripts/ingest.py and set "
+                "RAG_INDEX_DIR if the index lives elsewhere."
+            ),
+        )
+
+    try:
+        result = await rag.answer(
+            payload.question,
+            [message.model_dump() for message in payload.history],
+        )
+    except RagUnavailable as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    response.headers["X-Provider"] = result.provider or "gate"
+    response.headers["X-Cache"] = "HIT" if result.cached else "MISS"
+    response.headers["X-Latency-Ms"] = str(result.latency_ms)
+    if result.gate_score is not None:
+        response.headers["X-Gate-Score"] = f"{result.gate_score:.4f}"
+    response.headers["X-Retrieval-Chunks"] = ",".join(result.sent_ids) or "-"
+
+    return AnswerResponse(
+        answer=result.answer,
+        found=result.found,
+        citations=[
+            CitationModel(
+                source=citation.source,
+                page=citation.page,
+                quote=citation.quote,
+            )
+            for citation in result.citations
+        ],
+    )
 
 
 @app.delete("/cache", tags=["meta"])

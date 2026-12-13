@@ -1,0 +1,38 @@
+{
+  "documents": [
+    {
+      "id": "digital",
+      "source": "AI-DS Syllabus R2024 (digital PDF)",
+      "file": "data/source/aids-syllabus-2024-digital.pdf",
+      "kind": "digital",
+      "pages": [
+        {"page": 3, "section": "Curriculum tables"},
+        {"page": 6, "section": "Communicative English (24HSEN101)"},
+        {"page": 7, "section": "Communicative English (24HSEN101)"},
+        {"page": 8, "section": "Communicative English (24HSEN101)"},
+        {"page": 42, "section": "Discrete Structures (24BSMA201)"},
+        {"page": 43, "section": "Discrete Structures (24BSMA201)"},
+        {"page": 44, "section": "Discrete Structures (24BSMA201)"},
+        {"page": 45, "section": "Physics for Information Science (24BSPH203)"},
+        {"page": 46, "section": "Physics for Information Science (24BSPH203)"},
+        {"page": 47, "section": "Physics for Information Science (24BSPH203)"}
+      ]
+    },
+    {
+      "id": "signed",
+      "source": "AI-DS Syllabus R2024 (signed scan)",
+      "file": "data/source/aids-syllabus-2024-signed.pdf",
+      "kind": "scan",
+      "pages": [
+        {"page": 9, "section": "Matrices and Calculus (24BSMA101)"},
+        {"page": 10, "section": "Matrices and Calculus (24BSMA101)"},
+        {"page": 11, "section": "Matrices and Calculus (24BSMA101)"}
+      ]
+    }
+  ],
+  "notes": [
+    "Page numbers are 1-based PDF pages, not the printed page numbers in the footer.",
+    "The digital and scanned page ranges do not overlap (digital: 3, 6-8, 42-47; scan: 9-11), so [p.N] is unambiguous.",
+    "The digital copy has a text layer on pages 9-11, but those pages duplicate the signed/scanned Matrices and Calculus pages and are intentionally excluded."
+  ]
+}

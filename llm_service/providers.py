@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass
 from typing import AsyncIterator, Iterable, Mapping
 from urllib.parse import quote
 
@@ -29,6 +30,20 @@ class ProviderError(RuntimeError):
         self.provider = provider
         self.message = message
         self.status_code = status_code
+
+
+@dataclass(frozen=True)
+class ProviderUsage:
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+
+    def as_dict(self) -> dict[str, int]:
+        return {
+            "prompt_tokens": self.prompt_tokens,
+            "completion_tokens": self.completion_tokens,
+            "total_tokens": self.total_tokens,
+        }
 
 
 def _as_messages(messages: Iterable[ChatMessage]) -> list[dict[str, str]]:
@@ -317,6 +332,26 @@ async def complete_provider(
 ) -> str:
     """Return a complete (non-streamed) answer from one provider."""
 
+    text, _ = await complete_provider_with_usage(
+        client,
+        provider,
+        messages,
+        max_tokens=max_tokens,
+        temperature=temperature,
+    )
+    return text
+
+
+async def complete_provider_with_usage(
+    client: httpx.AsyncClient,
+    provider: ProviderConfig,
+    messages: Iterable[ChatMessage],
+    *,
+    max_tokens: int | None = None,
+    temperature: float | None = None,
+) -> tuple[str, ProviderUsage]:
+    """Return a complete answer plus the provider's token usage."""
+
     if not provider.api_key:
         raise ProviderError(provider.name, f"missing {provider.name.upper()}_API_KEY")
 
@@ -352,7 +387,17 @@ async def complete_provider(
         text = _gemini_text(payload).strip()
         if not text:
             raise ProviderError(provider.name, "empty response")
-        return text
+        usage_meta = (
+            payload.get("usageMetadata")
+            if isinstance(payload.get("usageMetadata"), dict)
+            else {}
+        )
+        usage = ProviderUsage(
+            prompt_tokens=int(usage_meta.get("promptTokenCount", 0) or 0),
+            completion_tokens=int(usage_meta.get("candidatesTokenCount", 0) or 0),
+            total_tokens=int(usage_meta.get("totalTokenCount", 0) or 0),
+        )
+        return text, usage
 
     if provider.name in {"groq", "nvidia"}:
         body = _openai_body(
@@ -402,6 +447,14 @@ async def complete_provider(
             raise ProviderError(
                 provider.name, f"empty response (finish_reason={finish})"
             )
-        return text
+        usage_payload = (
+            payload.get("usage") if isinstance(payload.get("usage"), dict) else {}
+        )
+        usage = ProviderUsage(
+            prompt_tokens=int(usage_payload.get("prompt_tokens", 0) or 0),
+            completion_tokens=int(usage_payload.get("completion_tokens", 0) or 0),
+            total_tokens=int(usage_payload.get("total_tokens", 0) or 0),
+        )
+        return text, usage
 
     raise ProviderError(provider.name, f"unsupported provider: {provider.name}")

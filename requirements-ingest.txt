@@ -1,0 +1,6 @@
+# Ingest-only dependencies. The deployed API does not install these.
+PyMuPDF>=1.24,<2
+pdfplumber>=0.11,<1
+rapidocr-onnxruntime>=1.4,<2
+numpy>=1.26,<3
+httpx>=0.27,<1

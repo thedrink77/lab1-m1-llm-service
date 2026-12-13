@@ -1,0 +1,297 @@
+{
+  "version": 1,
+  "document": "Sairam AI & DS Syllabus, Regulations 2024 (public)",
+  "notes": "30 questions: 12 text, 6 table, 6 scan, 6 unanswerable. expected_pages are 1-based PDF page numbers and are non-overlapping between the digital and scanned sources. must_contain is a list of groups; every group must match at least one alternative, case-insensitively, for the answer to count as correct.",
+  "questions": [
+    {
+      "id": "T01",
+      "type": "text",
+      "question": "How many credits does Discrete Structures (24BSMA201) carry?",
+      "answerable": true,
+      "expected_pages": [42, 3],
+      "must_contain": [["4"], ["credit"]],
+      "notes": "Course metadata table says C 4; the Semester II curriculum table also lists 4 credits."
+    },
+    {
+      "id": "T02",
+      "type": "text",
+      "question": "How many periods are allotted to Communicative English?",
+      "answerable": true,
+      "expected_pages": [7],
+      "must_contain": [["45"]],
+      "notes": "The total periods line says 45 PERIODS."
+    },
+    {
+      "id": "T03",
+      "type": "text",
+      "question": "What is the course code for Physics for Information Science?",
+      "answerable": true,
+      "expected_pages": [45, 3, 47],
+      "must_contain": [["24bsph203"]],
+      "notes": "The course title on p.45 and the Semester II table both show 24BSPH203."
+    },
+    {
+      "id": "T04",
+      "type": "text",
+      "question": "How many periods are allotted to it?",
+      "history": [
+        {
+          "role": "user",
+          "content": "Which module of Discrete Structures covers graphs?"
+        },
+        {
+          "role": "assistant",
+          "content": "Module 4 of Discrete Structures (24BSMA201) covers graphs. It includes graph definitions, special types of graphs, matrix representation, graph isomorphism, paths, cycles, connectivity, and Eulerian and Hamiltonian graphs."
+        }
+      ],
+      "answerable": true,
+      "expected_pages": [42],
+      "must_contain": [["12"]],
+      "notes": "Follow-up test. 'It' must resolve to Module 4: Graphs, which has 12 periods."
+    },
+    {
+      "id": "T05",
+      "type": "text",
+      "question": "What is the total number of periods for Discrete Structures?",
+      "answerable": true,
+      "expected_pages": [43],
+      "must_contain": [["60"]],
+      "notes": "The total periods line says 60 PERIODS."
+    },
+    {
+      "id": "T06",
+      "type": "text",
+      "question": "Which course outcome of Communicative English deals with email etiquette?",
+      "answerable": true,
+      "expected_pages": [8],
+      "must_contain": [["co4", "course outcome 4", "outcome 4"], ["email"]],
+      "notes": "CO4 says students apply email etiquette principles to draft professional emails."
+    },
+    {
+      "id": "T07",
+      "type": "text",
+      "question": "What is the pre-requisite for Discrete Structures?",
+      "answerable": true,
+      "expected_pages": [42],
+      "must_contain": [["none", "no prerequisite", "no pre-requisite", "not required", "nil", "-"]],
+      "notes": "The metadata table lists a dash for pre-requisite courses."
+    },
+    {
+      "id": "T08",
+      "type": "text",
+      "question": "How many credits does Physics for Information Science carry?",
+      "answerable": true,
+      "expected_pages": [45, 3],
+      "must_contain": [["3"], ["credit"]],
+      "notes": "The metadata table says C 3; the Semester II table also lists 3 credits."
+    },
+    {
+      "id": "T09",
+      "type": "text",
+      "question": "What is the SDG number listed for Communicative English?",
+      "answerable": true,
+      "expected_pages": [6],
+      "must_contain": [["sdg", "sustainable development goal"], ["4"]],
+      "notes": "The metadata table says SDG NO. 4."
+    },
+    {
+      "id": "T10",
+      "type": "text",
+      "question": "Which module of Physics for Information Science covers superconductors and optical properties?",
+      "answerable": true,
+      "expected_pages": [46],
+      "must_contain": [["module 4"], ["superconduct"]],
+      "notes": "Module 4 is Superconducting & Optical Properties of Materials."
+    },
+    {
+      "id": "T11",
+      "type": "text",
+      "question": "What is the course code for Communicative English?",
+      "answerable": true,
+      "expected_pages": [6, 3, 8],
+      "must_contain": [["24hsen101"]],
+      "notes": "The course title and the Semester I table both show 24HSEN101."
+    },
+    {
+      "id": "T12",
+      "type": "text",
+      "question": "What is Module 6 of Communicative English about?",
+      "answerable": true,
+      "expected_pages": [7],
+      "must_contain": [["cogent"], ["exposition"]],
+      "notes": "Module 6 is titled Cogent Expositions."
+    },
+    {
+      "id": "TB01",
+      "type": "table",
+      "question": "How many total credits are in Semester I?",
+      "answerable": true,
+      "expected_pages": [3],
+      "must_contain": [["21"]],
+      "notes": "The Semester I curriculum table ends with 'credits 21'."
+    },
+    {
+      "id": "TB02",
+      "type": "table",
+      "question": "How many total credits are in Semester II?",
+      "answerable": true,
+      "expected_pages": [3],
+      "must_contain": [["23"]],
+      "notes": "The Semester II curriculum table ends with 'credits 23'."
+    },
+    {
+      "id": "TB03",
+      "type": "table",
+      "question": "Which programme outcomes are mapped to CO1 of Discrete Structures?",
+      "answerable": true,
+      "expected_pages": [44],
+      "must_contain": [["po1"], ["pso1"], ["pso2"]],
+      "notes": "The CO-PO table maps CO1 to PO1=3, PSO1=2 and PSO2=3."
+    },
+    {
+      "id": "TB04",
+      "type": "table",
+      "question": "Which course outcomes of Physics for Information Science map to PO2?",
+      "answerable": true,
+      "expected_pages": [47],
+      "must_contain": [["co2"], ["co4"], ["po2"]],
+      "notes": "The CO-PO table maps CO2 and CO4 to PO2."
+    },
+    {
+      "id": "TB05",
+      "type": "table",
+      "question": "Which SDG numbers are listed for Physics for Information Science?",
+      "answerable": true,
+      "expected_pages": [45],
+      "must_contain": [["4"], ["7"], ["9"], ["11"]],
+      "notes": "The metadata table says SDG NO. 4, 7, 9, 11."
+    },
+    {
+      "id": "TB06",
+      "type": "table",
+      "question": "How many contact periods and credits does Communicative English have?",
+      "answerable": true,
+      "expected_pages": [6, 3],
+      "must_contain": [["3"], ["contact"], ["credit"]],
+      "notes": "The metadata table says C P 3, C 3."
+    },
+    {
+      "id": "SC01",
+      "type": "scan",
+      "question": "What topics are covered in Module 3 of Matrices and Calculus?",
+      "answerable": true,
+      "expected_pages": [9],
+      "must_contain": [["gradient"], ["divergence"], ["curl"]],
+      "notes": "Module 3 is Vector Differentiation: gradient and directional derivatives, tangent plane, divergence and curl, and vector identities."
+    },
+    {
+      "id": "SC02",
+      "type": "scan",
+      "question": "How many periods are allotted to that module?",
+      "history": [
+        {
+          "role": "user",
+          "content": "Which theorem is covered in Module 1 of Matrices and Calculus?"
+        },
+        {
+          "role": "assistant",
+          "content": "Module 1 of Matrices and Calculus covers the Cayley-Hamilton theorem, excluding its proof, along with eigenvalues, eigenvectors, symmetric and orthogonal matrices, and quadratic forms."
+        }
+      ],
+      "answerable": true,
+      "expected_pages": [9],
+      "must_contain": [["12"]],
+      "notes": "Follow-up test. 'That module' must resolve to Module 1, which has 12 periods."
+    },
+    {
+      "id": "SC03",
+      "type": "scan",
+      "question": "What is the total number of periods for Matrices and Calculus?",
+      "answerable": true,
+      "expected_pages": [10],
+      "must_contain": [["60"]],
+      "notes": "The total periods line says 60 PERIODS."
+    },
+    {
+      "id": "SC04",
+      "type": "scan",
+      "question": "Which theorem is covered in Module 1 of Matrices and Calculus?",
+      "answerable": true,
+      "expected_pages": [9],
+      "must_contain": [["cayley"], ["hamilton"]],
+      "notes": "Module 1 lists the Cayley-Hamilton theorem, excluding proof."
+    },
+    {
+      "id": "SC05",
+      "type": "scan",
+      "question": "Which textbook by Erwin Kreyszig is listed for Matrices and Calculus?",
+      "answerable": true,
+      "expected_pages": [10],
+      "must_contain": [["advanced engineering mathematics"], ["kreyszig"]],
+      "notes": "Text book 1 is Advanced Engineering Mathematics by Erwin Kreyszig, 9th edition."
+    },
+    {
+      "id": "SC06",
+      "type": "scan",
+      "question": "Which course outcome of Matrices and Calculus deals with Fourier series?",
+      "answerable": true,
+      "expected_pages": [11],
+      "must_contain": [["co6", "course outcome 6", "outcome 6"], ["fourier"]],
+      "notes": "CO6 says students compute Fourier series expansion of a function."
+    },
+    {
+      "id": "U01",
+      "type": "unanswerable",
+      "question": "What is the hostel fee?",
+      "answerable": false,
+      "expected_pages": [],
+      "must_contain": [],
+      "notes": "The selected syllabus pages do not contain hostel or fee information."
+    },
+    {
+      "id": "U02",
+      "type": "unanswerable",
+      "question": "Who is the dean of student affairs?",
+      "answerable": false,
+      "expected_pages": [],
+      "must_contain": [],
+      "notes": "No staff names or administrative contacts are indexed."
+    },
+    {
+      "id": "U03",
+      "type": "unanswerable",
+      "question": "What is the pass percentage for the end semester exam?",
+      "answerable": false,
+      "expected_pages": [],
+      "must_contain": [],
+      "notes": "The selected pages list syllabi, not examination rules."
+    },
+    {
+      "id": "U04",
+      "type": "unanswerable",
+      "question": "How many credits does the Quantum Computing course carry?",
+      "answerable": false,
+      "expected_pages": [],
+      "must_contain": [],
+      "notes": "Quantum Computing is only Module 6 of Physics for Information Science; it is not a separate course with its own credits."
+    },
+    {
+      "id": "U05",
+      "type": "unanswerable",
+      "question": "What is the attendance requirement for the AI & DS programme?",
+      "answerable": false,
+      "expected_pages": [],
+      "must_contain": [],
+      "notes": "No attendance policy is present in the indexed pages."
+    },
+    {
+      "id": "U06",
+      "type": "unanswerable",
+      "question": "When is the semester exam scheduled?",
+      "answerable": false,
+      "expected_pages": [],
+      "must_contain": [],
+      "notes": "No academic calendar or exam dates are present."
+    }
+  ]
+}

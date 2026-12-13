@@ -20,7 +20,13 @@ from .extraction import (
     build_extraction_prompt,
     parse_extraction,
 )
-from .providers import ProviderError, complete_provider, stream_provider
+from .providers import (
+    ProviderError,
+    ProviderUsage,
+    complete_provider,
+    complete_provider_with_usage,
+    stream_provider,
+)
 
 logger = logging.getLogger("llm_service.router")
 
@@ -75,6 +81,15 @@ class ExtractionResult:
     cached: bool
     latency_ms: int
     attempts: list[Attempt]
+
+
+@dataclass
+class RawCompletion:
+    text: str
+    provider: str
+    latency_ms: int
+    attempts: list[Attempt]
+    usage: ProviderUsage
 
 
 class AllProvidersFailed(RuntimeError):
@@ -136,6 +151,7 @@ class LLMRouter:
         cache_replay_delay_s: float = 0.008,
         stream_fn=stream_provider,
         complete_fn=complete_provider,
+        complete_usage_fn=complete_provider_with_usage,
     ) -> None:
         self.providers = tuple(
             provider for provider in providers if provider.configured
@@ -146,6 +162,7 @@ class LLMRouter:
         self.cache_replay_delay_s = max(0.0, cache_replay_delay_s)
         self._stream_fn = stream_fn
         self._complete_fn = complete_fn
+        self._complete_usage_fn = complete_usage_fn
 
     @property
     def available(self) -> bool:
@@ -300,6 +317,72 @@ class LLMRouter:
                 attempts.append(Attempt(provider.name, error.message))
                 logger.warning(
                     "provider %s failed for /chat (non-stream): %s",
+                    provider.name,
+                    error.message,
+                )
+
+        raise AllProvidersFailed(attempts)
+
+    async def complete_messages(
+        self,
+        messages: Iterable[dict[str, str]],
+        *,
+        max_tokens: int | None = None,
+        temperature: float = 0.0,
+        cache_key: str | None = None,
+    ) -> RawCompletion:
+        """Complete an explicit message list, preserving token usage.
+
+        The RAG pipeline needs the full prompt (system + excerpts) and usage
+        counts, which the higher-level /chat helper deliberately hides.
+        """
+
+        if cache_key:
+            entry = self.cache.get(cache_key)
+            if entry is not None:
+                return RawCompletion(
+                    text=entry.value,
+                    provider=entry.provider,
+                    latency_ms=0,
+                    attempts=[],
+                    usage=ProviderUsage(),
+                )
+
+        message_list = list(messages)
+        attempts: list[Attempt] = []
+        started = time.perf_counter()
+        for provider in self.providers:
+            try:
+                text, usage = await self._complete_usage_fn(
+                    self.client,
+                    provider,
+                    message_list,
+                    max_tokens=max_tokens,
+                    temperature=temperature,
+                )
+                text = text.strip()
+                if not text:
+                    raise ProviderError(provider.name, "empty response")
+                if cache_key:
+                    self.cache.set(cache_key, text, provider.name)
+                return RawCompletion(
+                    text=text,
+                    provider=provider.name,
+                    latency_ms=int((time.perf_counter() - started) * 1000),
+                    attempts=attempts,
+                    usage=usage,
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - fallback boundary
+                error = (
+                    exc
+                    if isinstance(exc, ProviderError)
+                    else ProviderError(provider.name, str(exc))
+                )
+                attempts.append(Attempt(provider.name, error.message))
+                logger.warning(
+                    "provider %s failed for RAG completion: %s",
                     provider.name,
                     error.message,
                 )
