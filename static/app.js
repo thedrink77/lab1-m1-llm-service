@@ -31,6 +31,12 @@
     clearBtn: $("#clearBtn"),
     tabs: $$(".tab"),
     chatView: $("#chatView"),
+    answerView: $("#answerView"),
+    answerMessages: $("#answerMessages"),
+    answerWelcome: $("#answerWelcome"),
+    answerForm: $("#answerForm"),
+    answerInput: $("#answerInput"),
+    answerSendBtn: $("#answerSendBtn"),
     extractView: $("#extractView"),
     extractForm: $("#extractForm"),
     extractInput: $("#extractInput"),
@@ -42,6 +48,8 @@
     cacheState: $("#cacheState"),
     cacheEntries: $("#cacheEntries"),
     cacheHitRate: $("#cacheHitRate"),
+    ragState: $("#ragState"),
+    ragThreshold: $("#ragThreshold"),
     copyCurl: $("#copyCurl"),
     coldStart: $("#coldStart"),
     toast: $("#toast"),
@@ -52,6 +60,9 @@
     healthSignature: "",
     chatAbort: null,
     chatSeq: 0,
+    answerSeq: 0,
+    answerBusy: false,
+    answerHistory: [],
     busy: false,
     tab: "chat",
     coldTimer: null,
@@ -59,6 +70,7 @@
     extractExampleIndex: 0,
     lastHealthAt: 0,
     scrollPinned: true,
+    answerScrollPinned: true,
   };
 
   function apiPath(path) {
@@ -322,12 +334,27 @@
     const active = providers.filter((p) => p.in_fallback_chain);
     const configured = active.filter((p) => p.configured);
     const cache = health.cache || {};
+    const rag = health.rag || {};
 
     els.providerCount.textContent = `${configured.length}/${active.length}`;
     els.cacheState.textContent = cache.enabled ? "On" : "Off";
     els.cacheEntries.textContent = String(cache.entries ?? "—");
     els.cacheHitRate.textContent =
       typeof cache.hit_rate === "number" ? `${Math.round(cache.hit_rate * 100)}%` : "—";
+
+    if (els.ragState) {
+      if (!rag.enabled) {
+        els.ragState.textContent = "Off";
+      } else if (rag.index_loaded) {
+        els.ragState.textContent = `${rag.chunks ?? 0} chunks`;
+      } else {
+        els.ragState.textContent = "Missing";
+      }
+    }
+    if (els.ragThreshold) {
+      els.ragThreshold.textContent =
+        typeof rag.gate_threshold === "number" ? rag.gate_threshold.toFixed(2) : "—";
+    }
 
     buildPipeline(health);
 
@@ -381,17 +408,19 @@
   /* Chat                                                               */
   /* ------------------------------------------------------------------ */
 
-  function scrollToBottom(force = false) {
-    const box = els.messages;
+  function scrollToBottom(force = false, box = els.messages, pinned = state.scrollPinned) {
     const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 150;
-    if (!force && !state.scrollPinned && !nearBottom) return;
+    if (!force && !pinned && !nearBottom) return;
     window.requestAnimationFrame(() => {
       box.scrollTop = box.scrollHeight;
     });
   }
 
-  function addUserMessage(text) {
-    els.welcome.hidden = true;
+  function addUserMessage(
+    text,
+    { messages = els.messages, welcome = els.welcome, pinned = state.scrollPinned } = {},
+  ) {
+    welcome.hidden = true;
     const article = createEl("article", "message message--user");
     const avatar = createEl("span", "message-avatar", "YOU");
     const main = createEl("div", "message-main");
@@ -401,13 +430,18 @@
     body.textContent = text;
     main.append(head, body);
     article.append(avatar, main);
-    els.messages.append(article);
-    scrollToBottom(true);
+    messages.append(article);
+    scrollToBottom(true, messages, pinned);
     return article;
   }
 
-  function addAssistantMessage() {
-    els.welcome.hidden = true;
+  function addAssistantMessage({
+    messages = els.messages,
+    welcome = els.welcome,
+    pinned = state.scrollPinned,
+    thinkingLabel = "Finding the best available model…",
+  } = {}) {
+    welcome.hidden = true;
     const article = createEl("article", "message message--assistant");
     const avatar = createEl("span", "message-avatar", "AI");
     const main = createEl("div", "message-main");
@@ -425,14 +459,14 @@
     const thinking = createEl("div", "thinking");
     const dots = createEl("span", "thinking-dots");
     dots.append(createEl("span"), createEl("span"), createEl("span"));
-    const thinkingText = createEl("span", "", "Finding the best available model…");
+    const thinkingText = createEl("span", "", thinkingLabel);
     thinking.append(dots, thinkingText);
     body.append(thinking);
 
     main.append(head, body);
     article.append(avatar, main);
-    els.messages.append(article);
-    scrollToBottom(true);
+    messages.append(article);
+    scrollToBottom(true, messages, pinned);
 
     const context = {
       article,
@@ -442,6 +476,7 @@
       copy,
       thinkingText,
       answer: "",
+      copyValue: "",
       started: false,
       finished: false,
       provider: null,
@@ -449,8 +484,9 @@
     };
 
     copy.addEventListener("click", async () => {
-      if (!context.answer) return;
-      await copyText(context.answer);
+      const payload = context.copyValue || context.answer;
+      if (!payload) return;
+      await copyText(payload);
       showToast("Answer copied.");
     });
 
@@ -740,6 +776,155 @@
   }
 
   /* ------------------------------------------------------------------ */
+  /* Syllabus Q&A (/answer)                                             */
+  /* ------------------------------------------------------------------ */
+
+  function setAnswerBusy(busy) {
+    state.answerBusy = busy;
+    els.answerSendBtn.disabled = busy;
+    els.answerInput.setAttribute("aria-busy", String(busy));
+  }
+
+  function renderCitations(container, citations) {
+    if (!Array.isArray(citations) || !citations.length) return;
+    const wrap = createEl("div", "answer-citations");
+    wrap.append(createEl("span", "answer-citations-label", "Sources"));
+    citations.forEach((citation) => {
+      const card = createEl("div", "citation-card");
+      const head = createEl("div", "citation-head");
+      head.append(
+        createEl("span", "citation-source", String(citation.source || "Syllabus")),
+        createEl("span", "citation-page", `p.${citation.page}`),
+      );
+      const quote = createEl("p", "citation-quote", String(citation.quote || ""));
+      card.append(head, quote);
+      wrap.append(card);
+    });
+    container.append(wrap);
+  }
+
+  async function askDocument(rawQuestion) {
+    const question = String(rawQuestion || "").trim();
+    if (!question) return;
+    if (state.answerBusy) {
+      showToast("Wait for the current syllabus answer to finish.");
+      return;
+    }
+
+    const seq = ++state.answerSeq;
+    state.answerScrollPinned = true;
+    addUserMessage(question, {
+      messages: els.answerMessages,
+      welcome: els.answerWelcome,
+      pinned: state.answerScrollPinned,
+    });
+    els.answerInput.value = "";
+    resizeComposer(els.answerInput);
+
+    const context = addAssistantMessage({
+      messages: els.answerMessages,
+      welcome: els.answerWelcome,
+      pinned: state.answerScrollPinned,
+      thinkingLabel: "Searching syllabus chunks and reranking…",
+    });
+    const historySnapshot = state.answerHistory.slice(-12);
+    const started = performance.now();
+    setAnswerBusy(true);
+    resetPipeline();
+
+    try {
+      const response = await fetch(apiPath("/answer"), {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ question, history: historySnapshot }),
+      });
+
+      if (seq !== state.answerSeq) return;
+
+      if (!response.ok) {
+        const error = await readError(response);
+        failAssistant(context, error.message, error.attempts || []);
+        showToast(error.message);
+        return;
+      }
+
+      const data = await response.json();
+      if (seq !== state.answerSeq) return;
+
+      const provider = response.headers.get("X-Provider") || "";
+      const cached = response.headers.get("X-Cache") === "HIT";
+      const latencyHeader = Number(response.headers.get("X-Latency-Ms"));
+      const latencyMs = Number.isFinite(latencyHeader)
+        ? latencyHeader
+        : Math.round(performance.now() - started);
+      const gateRaw = response.headers.get("X-Gate-Score");
+      const gateValue = gateRaw !== null ? Number(gateRaw) : NaN;
+
+      context.answer = String(data.answer || "");
+      const citations = Array.isArray(data.citations) ? data.citations : [];
+      context.copyValue = citations.length
+        ? `${context.answer}\n\nSources:\n${citations
+            .map((item) => `- ${item.source} (p.${item.page}): "${item.quote}"`)
+            .join("\n")}`
+        : context.answer;
+
+      finalizeAssistant(context);
+      setAssistantMeta(context, {
+        provider: provider === "gate" ? "" : provider,
+        cached,
+        latencyMs,
+      });
+
+      if (provider === "gate") {
+        context.meta.prepend(makePill("gate", "warn"));
+      }
+      if (Number.isFinite(gateValue)) {
+        context.meta.append(
+          makePill(`score ${gateValue.toFixed(2)}`, data.found ? "mint" : "warn"),
+        );
+      }
+
+      if (!data.found) {
+        const note = createEl(
+          "div",
+          "answer-idk-note",
+          provider === "gate"
+            ? "Gate refused below threshold · answer model skipped"
+            : "Not found in the indexed syllabus excerpts",
+        );
+        context.main.append(note);
+        resetPipeline();
+      } else {
+        renderCitations(context.main, citations);
+        if (provider && provider !== "gate") {
+          markPipeline([], provider, { cached, final: true });
+        }
+      }
+
+      state.answerHistory.push(
+        { role: "user", content: question },
+        { role: "assistant", content: context.answer },
+      );
+      if (state.answerHistory.length > 12) {
+        state.answerHistory = state.answerHistory.slice(-12);
+      }
+      scrollToBottom(true, els.answerMessages, state.answerScrollPinned);
+    } catch (error) {
+      if (seq !== state.answerSeq) return;
+      failAssistant(context, error.message || "The syllabus request failed.");
+      showToast(error.message || "The syllabus request failed.");
+    } finally {
+      if (seq === state.answerSeq) {
+        setAnswerBusy(false);
+        scheduleHealthRefresh();
+      }
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
   /* Extract                                                            */
   /* ------------------------------------------------------------------ */
 
@@ -914,11 +1099,15 @@
       tab.setAttribute("aria-selected", String(active));
     });
     els.chatView.classList.toggle("is-active", name === "chat");
+    els.answerView.classList.toggle("is-active", name === "answer");
     els.extractView.classList.toggle("is-active", name === "extract");
     els.chatView.hidden = name !== "chat";
+    els.answerView.hidden = name !== "answer";
     els.extractView.hidden = name !== "extract";
     if (name === "chat") {
       window.setTimeout(() => els.messageInput.focus(), 40);
+    } else if (name === "answer") {
+      window.setTimeout(() => els.answerInput.focus(), 40);
     } else {
       window.setTimeout(() => els.extractInput.focus(), 40);
     }
@@ -933,6 +1122,16 @@
     els.welcome.hidden = false;
     resetPipeline();
     scrollToBottom(true);
+  }
+
+  function resetAnswer() {
+    state.answerSeq += 1;
+    state.answerHistory = [];
+    setAnswerBusy(false);
+    $$(".message", els.answerMessages).forEach((node) => node.remove());
+    els.answerWelcome.hidden = false;
+    resetPipeline();
+    scrollToBottom(true, els.answerMessages, true);
   }
 
   function resetExtract() {
@@ -950,6 +1149,9 @@
     if (state.tab === "chat") {
       resetChat();
       showToast("Chat cleared.");
+    } else if (state.tab === "answer") {
+      resetAnswer();
+      showToast("Syllabus Q&A cleared.");
     } else {
       resetExtract();
       showToast("Extraction result cleared.");
@@ -982,8 +1184,7 @@
     return copied;
   }
 
-  function resizeComposer() {
-    const input = els.messageInput;
+  function resizeComposer(input = els.messageInput) {
     input.style.height = "auto";
     input.style.height = `${Math.min(input.scrollHeight, 150)}px`;
   }
@@ -1001,6 +1202,15 @@
     { passive: true },
   );
 
+  els.answerMessages.addEventListener(
+    "scroll",
+    () => {
+      const box = els.answerMessages;
+      state.answerScrollPinned = box.scrollHeight - box.scrollTop - box.clientHeight < 140;
+    },
+    { passive: true },
+  );
+
   els.tabs.forEach((tab) => {
     tab.addEventListener("click", () => setTab(tab.dataset.tab));
   });
@@ -1010,11 +1220,24 @@
     sendChatMessage(els.messageInput.value);
   });
 
-  els.messageInput.addEventListener("input", resizeComposer);
+  els.answerForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    askDocument(els.answerInput.value);
+  });
+
+  els.messageInput.addEventListener("input", () => resizeComposer(els.messageInput));
   els.messageInput.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       els.chatForm.requestSubmit();
+    }
+  });
+
+  els.answerInput.addEventListener("input", () => resizeComposer(els.answerInput));
+  els.answerInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      els.answerForm.requestSubmit();
     }
   });
 
@@ -1024,12 +1247,21 @@
 
   els.clearBtn.addEventListener("click", clearCurrentView);
 
-  $$(".chip").forEach((chip) => {
+  $$("#welcome .chip").forEach((chip) => {
     chip.addEventListener("click", () => {
       const prompt = chip.dataset.prompt || chip.textContent;
       els.messageInput.value = prompt.trim();
-      resizeComposer();
+      resizeComposer(els.messageInput);
       els.chatForm.requestSubmit();
+    });
+  });
+
+  $$(".answer-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      const question = chip.dataset.question || chip.textContent;
+      els.answerInput.value = question.trim();
+      resizeComposer(els.answerInput);
+      els.answerForm.requestSubmit();
     });
   });
 
@@ -1053,10 +1285,21 @@
 
   els.copyCurl.addEventListener("click", async () => {
     const origin = API_BASE || window.location.origin;
-    const command =
+    let command =
       `curl -N -X POST '${origin}/chat' ` +
       `-H 'Content-Type: application/json' ` +
       `-d '{"message":"Hello from curl"}'`;
+    if (state.tab === "answer") {
+      command =
+        `curl -X POST '${origin}/answer' ` +
+        `-H 'Content-Type: application/json' ` +
+        `-d '{"question":"How many credits does Discrete Structures carry?","history":[]}'`;
+    } else if (state.tab === "extract") {
+      command =
+        `curl -X POST '${origin}/extract' ` +
+        `-H 'Content-Type: application/json' ` +
+        `-d '{"text":"Rahul paid 500 rupees on 3 Dec"}'`;
+    }
     const copied = await copyText(command);
     showToast(copied ? "curl command copied." : "Could not access the clipboard.");
   });
@@ -1067,6 +1310,7 @@
     }
   });
 
-  resizeComposer();
+  resizeComposer(els.messageInput);
+  resizeComposer(els.answerInput);
   loadHealth({ initial: true });
 })();

@@ -701,6 +701,85 @@ summary:focus-visible {
   color: #ffadb8;
 }
 
+.meta-pill--mint {
+  border-color: rgba(114, 227, 196, 0.24);
+  background: rgba(40, 112, 98, 0.14);
+  color: #a7e6d6;
+}
+
+.answer-idk-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 5px 10px;
+  border: 1px solid rgba(247, 198, 106, 0.25);
+  border-radius: 8px;
+  background: rgba(164, 119, 31, 0.08);
+  color: #e8c985;
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.answer-citations {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.answer-citations-label {
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.citation-card {
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(3, 8, 17, 0.48);
+}
+
+.citation-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+
+.citation-source {
+  color: #b9c9eb;
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.citation-page {
+  padding: 1px 6px;
+  border: 1px solid rgba(138, 167, 255, 0.24);
+  border-radius: 5px;
+  background: rgba(91, 119, 230, 0.1);
+  color: #c5d4ff;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.citation-quote {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
 .message-body {
   overflow-wrap: anywhere;
   color: #d7e2f7;
@@ -1837,8 +1916,10 @@ summary:focus-visible {
   }
 
   .tab {
-    min-width: 70px;
-    padding: 6px 11px;
+    min-width: auto;
+    padding: 6px 10px;
+    font-size: 11.5px;
+    white-space: nowrap;
   }
 
   .messages {

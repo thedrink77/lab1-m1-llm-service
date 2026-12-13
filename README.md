@@ -22,7 +22,7 @@ and page-level citations.
 | Document Q&A | `POST /answer` | Answers a syllabus question from the indexed PDFs with page citations, or returns the exact “I don't know” response when the gate is not confident. |
 | Fallback router | internal | Tries Gemini first, then Groq, then NVIDIA. A missing key (provider skipped), timeout, rate limit, HTTP error, empty answer or invalid JSON moves on to the next provider. |
 | Cache | internal | The same normalized question returns the saved answer instead of spending quota again. TTL and size are configurable. |
-| Browser playground | `GET /` | A temporary chat/extract UI served by the same FastAPI process, with live fallback and cache indicators. No Node build step. |
+| Browser playground | `GET /` | A temporary Chat, Syllabus Q&A, and Extract UI served by the same FastAPI process, with live fallback, RAG status, citations and cache indicators. No Node build step. |
 
 ## Lab 2 — Chat with your document
 
@@ -334,10 +334,12 @@ so there is no CORS setup and no second frontend deployment to manage.
 What it shows:
 
 - Word-by-word chat streaming, with **Stop** and copy-answer controls.
+- A **Syllabus Q&A** tab wired to `POST /answer` with multi-turn follow-up
+  history, gate score badges, verbatim page citation cards, and IDK refusal notes.
 - A styled Markdown renderer for headings, lists, code blocks and links.
 - Structured extraction with name / amount / date cards and raw JSON.
 - Which provider answered, cache hit/miss, latency, and any fallback attempts.
-- A live fallback-chain panel driven by `/health`.
+- A live fallback-chain panel and RAG index status driven by `/health`.
 - A cold-start notice for the free Render instance.
 - Responsive layouts for desktop and phone widths.
 
@@ -611,7 +613,7 @@ rag/
 static/
   index.html                  temporary browser playground
   styles.css                  responsive dark UI
-  app.js                      SSE chat, extraction, health and fallback UI
+  app.js                      SSE chat, syllabus Q&A (/answer), extraction, health and fallback UI
   favicon.svg
 data/
   source/                     public digital + signed syllabus PDFs

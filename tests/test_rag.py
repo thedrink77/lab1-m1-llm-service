@@ -381,6 +381,18 @@ class ApiTests(unittest.TestCase):
             self.assertIn("rag", response.json())
             self.assertIn("gate_threshold", response.json()["rag"])
 
+    def test_playground_exposes_syllabus_qa_tab(self):
+        from main import app
+
+        with TestClient(app) as client:
+            page = client.get("/")
+            self.assertEqual(page.status_code, 200)
+            self.assertIn("Syllabus Q&amp;A", page.text)
+            self.assertIn('id="answerView"', page.text)
+            app_js = client.get("/static/app.js")
+            self.assertEqual(app_js.status_code, 200)
+            self.assertIn('apiPath("/answer")', app_js.text)
+
 
 class IngestRoutingAndQualityTests(unittest.TestCase):
     @staticmethod

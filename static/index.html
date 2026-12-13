@@ -6,9 +6,9 @@
     <meta name="theme-color" content="#070b14" />
     <meta
       name="description"
-      content="A resilient LLM playground with streaming, structured extraction and Gemini → Groq → NVIDIA fallback."
+      content="A resilient LLM and syllabus RAG playground with streaming chat, structured extraction, hybrid document Q&A with citations, and Gemini → Groq → NVIDIA fallback."
     />
-    <title>M1 · LLM Service</title>
+    <title>M1 + M2 · LLM &amp; Syllabus RAG</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -32,11 +32,11 @@
 
     <div class="shell">
       <header class="topbar">
-        <a class="brand" href="/" aria-label="LLM Service home">
-          <span class="brand-mark">M1</span>
+        <a class="brand" href="/" aria-label="LLM and RAG Service home">
+          <span class="brand-mark">M2</span>
           <span class="brand-text">
-            <strong>LLM Service</strong>
-            <small>fallback router · streaming · cache</small>
+            <strong>LLM &amp; RAG Service</strong>
+            <small>fallback · streaming · syllabus QA</small>
           </span>
         </a>
 
@@ -65,6 +65,17 @@
                 data-tab="chat"
               >
                 Chat
+              </button>
+              <button
+                class="tab"
+                id="tab-answer"
+                type="button"
+                role="tab"
+                aria-selected="false"
+                aria-controls="answerView"
+                data-tab="answer"
+              >
+                Syllabus Q&amp;A
               </button>
               <button
                 class="tab"
@@ -142,6 +153,79 @@
               <div class="composer-foot">
                 <span><span class="dot dot--green"></span> Streaming via SSE</span>
                 <span>Free providers may take a few seconds</span>
+              </div>
+            </form>
+          </div>
+
+          <div
+            id="answerView"
+            class="view"
+            role="tabpanel"
+            aria-labelledby="tab-answer"
+            hidden
+          >
+            <div id="answerMessages" class="messages" aria-live="polite">
+              <div id="answerWelcome" class="welcome">
+                <h1>Ask the AI &amp; DS syllabus.</h1>
+                <p>
+                  Hybrid BM25 + vector search with NVIDIA reranking, exact page
+                  citations, and a calibrated “I don’t know” gate.
+                </p>
+                <div class="chips">
+                  <button
+                    class="chip answer-chip"
+                    type="button"
+                    data-question="How many credits does Discrete Structures (24BSMA201) carry?"
+                  >
+                    Credits (text)
+                  </button>
+                  <button
+                    class="chip answer-chip"
+                    type="button"
+                    data-question="How many total credits are in Semester I?"
+                  >
+                    Sem I credits (table)
+                  </button>
+                  <button
+                    class="chip answer-chip"
+                    type="button"
+                    data-question="What topics are covered in Module 3 of Matrices and Calculus?"
+                  >
+                    Module 3 (scan)
+                  </button>
+                  <button
+                    class="chip answer-chip"
+                    type="button"
+                    data-question="What is the hostel fee?"
+                  >
+                    Hostel fee (IDK gate)
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <form id="answerForm" class="composer">
+              <div class="composer-box">
+                <textarea
+                  id="answerInput"
+                  rows="1"
+                  placeholder="Ask a question about the indexed syllabus pages…"
+                  autocomplete="off"
+                  spellcheck="true"
+                  aria-label="Syllabus question"
+                ></textarea>
+                <div class="composer-actions">
+                  <span class="kbd-hint">Enter to ask · Shift+Enter for newline · Follow-ups supported</span>
+                  <div class="composer-buttons">
+                    <button id="answerSendBtn" class="send-btn" type="submit">
+                      <span>Ask</span><kbd>↵</kbd>
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div class="composer-foot">
+                <span><span class="dot dot--green"></span> Hybrid RRF + rerank + IDK gate</span>
+                <span>Answers strictly from indexed pages</span>
               </div>
             </form>
           </div>
@@ -229,6 +313,8 @@
               <div><span>Cache</span><strong id="cacheState">—</strong></div>
               <div><span>Entries</span><strong id="cacheEntries">—</strong></div>
               <div><span>Hit rate</span><strong id="cacheHitRate">—</strong></div>
+              <div><span>RAG index</span><strong id="ragState">—</strong></div>
+              <div><span>Gate cutoff</span><strong id="ragThreshold">—</strong></div>
             </div>
           </div>
 
@@ -236,8 +322,8 @@
             <span class="eyebrow">Quick test</span>
             <p>
               Open <a href="/docs" target="_blank" rel="noreferrer">/docs</a>
-              for Swagger, or call <code>POST /chat</code> and
-              <code>POST /extract</code> directly.
+              for Swagger, or call <code>POST /chat</code>,
+              <code>POST /answer</code> and <code>POST /extract</code> directly.
             </p>
             <button id="copyCurl" class="text-btn" type="button">
               Copy a curl example
@@ -247,8 +333,8 @@
       </main>
 
       <footer class="footer">
-        <span>Lab 1 · Milestone M1</span>
-        <span>Streaming · fallback · cache</span>
+        <span>Lab 1 M1 + Lab 2 M2</span>
+        <span>Streaming · fallback · hybrid RAG</span>
       </footer>
     </div>
 
