@@ -440,5 +440,79 @@ class IngestRoutingAndQualityTests(unittest.TestCase):
         self.assertNotIn("quality_status", sample[3])
 
 
+class SecurityHardeningTests(unittest.TestCase):
+    def test_security_headers_and_csp_on_root_and_docs(self):
+        from main import app
+
+        with TestClient(app) as client:
+            home = client.get("/")
+            self.assertEqual(home.status_code, 200)
+            self.assertEqual(home.headers.get("X-Content-Type-Options"), "nosniff")
+            self.assertEqual(home.headers.get("X-Frame-Options"), "DENY")
+            self.assertIn("Content-Security-Policy", home.headers)
+            self.assertIn("script-src 'self'", home.headers["Content-Security-Policy"])
+
+            docs = client.get("/docs")
+            self.assertEqual(docs.status_code, 200)
+            self.assertEqual(docs.headers.get("X-Content-Type-Options"), "nosniff")
+            self.assertNotIn("Content-Security-Policy", docs.headers)
+
+    def test_rate_limiter_enforces_429_and_keeps_delete_cache_open(self):
+        from llm_service.ratelimit import RateLimiter
+        from main import app
+
+        class FakeRag:
+            async def answer(self, question, history, use_cache=True):
+                return RagResult(answer="ok", found=True, citations=[])
+
+        with TestClient(app) as client:
+            app.state.rag = FakeRag()
+            app.state.rate_limiter = RateLimiter(max_requests=2, window_s=60.0)
+            first = client.post(
+                "/answer", json={"question": "q1", "history": []}
+            )
+            second = client.post(
+                "/answer", json={"question": "q2", "history": []}
+            )
+            third = client.post(
+                "/answer", json={"question": "q3", "history": []}
+            )
+            self.assertEqual(first.status_code, 200)
+            self.assertEqual(second.status_code, 200)
+            self.assertEqual(third.status_code, 429)
+            self.assertIn("Retry-After", third.headers)
+
+            # Finding #1 intentionally kept unauthenticated/unthrottled.
+            cleared = client.delete("/cache")
+            self.assertEqual(cleared.status_code, 200)
+
+    def test_error_scrubber_and_hidden_502_details(self):
+        from llm_service.providers import sanitize_error_text
+        from llm_service.router import AllProvidersFailed, Attempt
+        from main import app
+
+        scrubbed = sanitize_error_text(
+            "POST https://example.com?key=SECRET123 Authorization: Bearer tok_abc"
+        )
+        self.assertNotIn("SECRET123", scrubbed)
+        self.assertNotIn("tok_abc", scrubbed)
+        self.assertIn("key=***", scrubbed)
+        self.assertIn("Bearer ***", scrubbed)
+
+        class FailingRouter:
+            available = True
+
+            async def extract(self, text, use_cache=True):
+                raise AllProvidersFailed([Attempt("gemini", "org_internal_secret")])
+
+        with TestClient(app) as client:
+            app.state.router = FailingRouter()
+            app.state.settings = replace(app.state.settings, expose_error_details=False)
+            res = client.post("/extract", json={"text": "Rahul paid 500"})
+            self.assertEqual(res.status_code, 502)
+            self.assertNotIn("org_internal_secret", res.text)
+            self.assertNotIn("attempts", res.json()["detail"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -7,6 +7,8 @@ import logging
 
 import httpx
 
+from llm_service.providers import sanitize_error_text
+
 from .config import RAGSettings
 
 logger = logging.getLogger("rag.embeddings")
@@ -50,7 +52,11 @@ async def embed_query(
                     request=response.request,
                     response=response,
                 )
-            response.raise_for_status()
+            if response.status_code >= 400:
+                detail = sanitize_error_text(response.text)
+                raise EmbeddingError(
+                    f"HTTP {response.status_code}: {detail or 'embedding request failed'}"
+                )
             values = response.json().get("embedding", {}).get("values", [])
             if len(values) != settings.embedding_dim:
                 raise EmbeddingError(

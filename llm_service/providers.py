@@ -121,6 +121,21 @@ def _openai_body(
     return body
 
 
+_SECRET_SCRUB_RE = re.compile(
+    r"(?i)([?&](?:key|api_key|token)=|bearer\s+)[^\s&]+"
+)
+
+
+def sanitize_error_text(raw: str, *, max_length: int = 300) -> str:
+    """Normalise whitespace, scrub embedded tokens/keys, and bound length."""
+
+    message = " ".join((raw or "").split())
+    message = _SECRET_SCRUB_RE.sub(r"\1***", message)
+    if len(message) > max_length:
+        message = message[: max_length - 3] + "..."
+    return message
+
+
 def _error_message(status_code: int, raw_body: str) -> str:
     message = raw_body.strip()
     try:
@@ -135,12 +150,8 @@ def _error_message(status_code: int, raw_body: str) -> str:
             message = error
         elif payload.get("message"):
             message = str(payload["message"])
-    message = " ".join(message.split())
-    # Defence in depth: never echo API keys or bearer tokens in an error.
-    message = re.sub(r"(?i)([?&]key=|bearer\s+)[^\s&]+", r"\1***", message)
-    if len(message) > 300:
-        message = message[:297] + "..."
-    return f"HTTP {status_code}: {message or 'request failed'}"
+    cleaned = sanitize_error_text(message)
+    return f"HTTP {status_code}: {cleaned or 'request failed'}"
 
 
 def _gemini_text(payload: Mapping[str, object]) -> str:

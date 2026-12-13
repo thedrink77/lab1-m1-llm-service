@@ -54,6 +54,9 @@ class Settings:
     cache_replay_delay_s: float
     request_timeout_s: float
     allowed_origins: tuple[str, ...]
+    rate_limit_requests: int = 30
+    rate_limit_window_s: float = 60.0
+    expose_error_details: bool = False
 
     def provider(self, name: str) -> ProviderConfig | None:
         for provider in self.providers:
@@ -230,4 +233,9 @@ def get_settings() -> Settings:
         ),
         request_timeout_s=default_timeout,
         allowed_origins=origins,
+        rate_limit_requests=max(0, _read_int(env, "RATE_LIMIT_REQUESTS", 30)),
+        rate_limit_window_s=max(
+            1.0, _read_float(env, "RATE_LIMIT_WINDOW_SECONDS", 60.0)
+        ),
+        expose_error_details=_read_bool(env, "EXPOSE_ERROR_DETAILS", False),
     )

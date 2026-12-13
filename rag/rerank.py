@@ -9,6 +9,8 @@ from typing import Sequence
 
 import httpx
 
+from llm_service.providers import sanitize_error_text
+
 from .config import RAGSettings
 
 logger = logging.getLogger("rag.rerank")
@@ -67,8 +69,10 @@ async def rerank_passages(
                     response=response,
                 )
             if response.status_code >= 400:
-                detail = response.text[:300]
-                raise RerankError(f"HTTP {response.status_code}: {detail}")
+                detail = sanitize_error_text(response.text)
+                raise RerankError(
+                    f"HTTP {response.status_code}: {detail or 'rerank request failed'}"
+                )
             body = response.json()
             raw_rankings = body.get("rankings")
             if not isinstance(raw_rankings, list):

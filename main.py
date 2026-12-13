@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import AsyncIterator, Literal
 
 import httpx
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -32,6 +32,7 @@ from llm_service import __version__
 from llm_service.cache import TTLCache
 from llm_service.config import get_settings
 from llm_service.providers import USER_AGENT
+from llm_service.ratelimit import RateLimiter
 from llm_service.router import (
     AllProvidersFailed,
     Attempt,
@@ -180,6 +181,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.settings = settings
     app.state.cache = cache
     app.state.router = router
+    app.state.rate_limiter = RateLimiter(
+        settings.rate_limit_requests, settings.rate_limit_window_s
+    )
     app.state.rag = None
 
     rag_settings = get_rag_settings()
@@ -255,8 +259,68 @@ if APP_SETTINGS.allowed_origins:
         ],
     )
 
+_DOCS_PATHS = {"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"}
+_STRICT_CSP = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self' https://fonts.googleapis.com; "
+    "font-src 'self' https://fonts.gstatic.com; "
+    "img-src 'self' data:; "
+    "connect-src 'self'; "
+    "frame-ancestors 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'"
+)
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next) -> Response:
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault(
+        "Referrer-Policy", "strict-origin-when-cross-origin"
+    )
+    response.headers.setdefault(
+        "Permissions-Policy", "camera=(), microphone=(), geolocation=()"
+    )
+    if request.url.path not in _DOCS_PATHS:
+        response.headers.setdefault("Content-Security-Policy", _STRICT_CSP)
+    return response
+
+
 if STATIC_DIR.is_dir():
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+def _client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded:
+        first = forwarded.split(",", 1)[0].strip()
+        if first:
+            return first
+    if request.client and request.client.host:
+        return request.client.host
+    return "unknown"
+
+
+def _enforce_rate_limit(request: Request) -> None:
+    limiter: RateLimiter | None = getattr(request.app.state, "rate_limiter", None)
+    if limiter is None:
+        return
+    allowed, retry_after = limiter.allow(_client_ip(request))
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail="Rate limit exceeded. Please try again shortly.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+
+def _provider_error_detail(request: Request, exc: AllProvidersFailed) -> dict[str, object]:
+    if request.app.state.settings.expose_error_details:
+        return {"error": str(exc), "attempts": _attempts(exc.attempts)}
+    return {"error": "All upstream LLM providers failed. Please try again shortly."}
 
 
 def _attempts(attempts: tuple[Attempt, ...] | list[Attempt]) -> list[dict[str, str]]:
@@ -270,7 +334,11 @@ def _sse(event: str, data: dict[str, object]) -> str:
 
 
 async def _stream_events(
-    router: LLMRouter, message: str, use_cache: bool
+    router: LLMRouter,
+    message: str,
+    use_cache: bool,
+    *,
+    expose_error_details: bool = False,
 ) -> AsyncIterator[str]:
     try:
         async for event in router.stream_chat(message, use_cache=use_cache):
@@ -300,7 +368,9 @@ async def _stream_events(
                     "error",
                     {
                         "message": event.message,
-                        "attempts": _attempts(event.attempts),
+                        "attempts": (
+                            _attempts(event.attempts) if expose_error_details else []
+                        ),
                     },
                 )
     except asyncio.CancelledError:
@@ -373,7 +443,7 @@ async def health(request: Request) -> dict[str, object]:
     }
 
 
-@app.post("/chat", tags=["chat"])
+@app.post("/chat", tags=["chat"], dependencies=[Depends(_enforce_rate_limit)])
 async def chat(payload: ChatRequest, request: Request):
     """Ask a question.  By default the answer streams as Server-Sent Events."""
 
@@ -393,9 +463,9 @@ async def chat(payload: ChatRequest, request: Request):
                 payload.message, use_cache=payload.use_cache
             )
         except AllProvidersFailed as exc:
+            logger.warning("POST /chat failed across all providers: %s", exc)
             raise HTTPException(
-                status_code=502,
-                detail={"error": str(exc), "attempts": _attempts(exc.attempts)},
+                status_code=502, detail=_provider_error_detail(request, exc)
             ) from exc
         return JSONResponse(
             {
@@ -413,7 +483,12 @@ async def chat(payload: ChatRequest, request: Request):
         )
 
     return StreamingResponse(
-        _stream_events(router, payload.message, payload.use_cache),
+        _stream_events(
+            router,
+            payload.message,
+            payload.use_cache,
+            expose_error_details=request.app.state.settings.expose_error_details,
+        ),
         media_type="text/event-stream",
         headers=SSE_HEADERS,
     )
@@ -423,6 +498,7 @@ async def chat(payload: ChatRequest, request: Request):
     "/extract",
     response_model=ExtractionResponse,
     tags=["extract"],
+    dependencies=[Depends(_enforce_rate_limit)],
 )
 async def extract(
     payload: ExtractRequest, request: Request, response: Response
@@ -442,9 +518,9 @@ async def extract(
     try:
         result = await router.extract(payload.text, use_cache=payload.use_cache)
     except AllProvidersFailed as exc:
+        logger.warning("POST /extract failed across all providers: %s", exc)
         raise HTTPException(
-            status_code=502,
-            detail={"error": str(exc), "attempts": _attempts(exc.attempts)},
+            status_code=502, detail=_provider_error_detail(request, exc)
         ) from exc
 
     response.headers["X-Provider"] = result.provider
@@ -457,6 +533,7 @@ async def extract(
     "/answer",
     response_model=AnswerResponse,
     tags=["answer"],
+    dependencies=[Depends(_enforce_rate_limit)],
     responses={
         503: {"description": "RAG index or answer model is not available"},
         502: {"description": "All answer-model providers failed"},
@@ -483,7 +560,13 @@ async def answer(
             [message.model_dump() for message in payload.history],
         )
     except RagUnavailable as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+        logger.warning("POST /answer failed: %s", exc)
+        detail = (
+            str(exc)
+            if request.app.state.settings.expose_error_details
+            else "All upstream LLM providers failed. Please try again shortly."
+        )
+        raise HTTPException(status_code=502, detail=detail) from exc
 
     response.headers["X-Provider"] = result.provider or "gate"
     response.headers["X-Cache"] = "HIT" if result.cached else "MISS"

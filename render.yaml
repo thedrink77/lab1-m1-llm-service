@@ -46,6 +46,12 @@ services:
         value: "512"
       - key: LOG_LEVEL
         value: INFO
+      - key: RATE_LIMIT_REQUESTS
+        value: "30"
+      - key: RATE_LIMIT_WINDOW_SECONDS
+        value: "60"
+      - key: EXPOSE_ERROR_DETAILS
+        value: "false"
 
       # Lab 2: the committed index is loaded from data/index.
       - key: RAG_ENABLED
