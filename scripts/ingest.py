@@ -39,6 +39,8 @@ EMBEDDING_MODEL = "gemini-embedding-001"
 EMBEDDING_DIM = 768
 TARGET_WORDS = 120
 OVERLAP_WORDS = 30
+SCAN_WORD_THRESHOLD = 20
+QUALITY_CHECK_MARKER = "needs a person to check"
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO").upper(),
@@ -410,6 +412,7 @@ def extract_digital_page(
     page_title: str,
     *,
     skip_text: bool = False,
+    scan_word_threshold: int = SCAN_WORD_THRESHOLD,
 ) -> tuple[list[dict[str, str]], list[dict[str, Any]], dict[str, Any]]:
     """Return (sections, table_chunks, comparison_metrics)."""
 
@@ -455,11 +458,13 @@ def extract_digital_page(
 
     if skip_text:
         metrics["pymupdf_chars"] = 0
+        metrics["route"] = "table_only"
         return sections, table_chunks, metrics
 
     document = fitz.open(pdf_path)
     fitz_page = document[page_no - 1]
     page_height = fitz_page.rect.height
+    raw_word_count = len(words(clean_text(fitz_page.get_text("text"))))
     blocks: list[str] = []
     char_count = 0
     for block in fitz_page.get_text("blocks"):
@@ -476,9 +481,63 @@ def extract_digital_page(
         blocks.append(cleaned)
         char_count += len(cleaned)
     document.close()
+
+    non_table_words = len(words(" ".join(blocks)))
+    route = classify_page_route(
+        raw_word_count,
+        metrics["tables"],
+        non_table_words,
+        scan_word_threshold=scan_word_threshold,
+    )
+    metrics["route"] = route
+    if route == "table_only":
+        metrics["pymupdf_chars"] = 0
+        return [], table_chunks, metrics
+
     metrics["pymupdf_chars"] = char_count
     sections = parse_digital_sections(blocks, page_title)
     return sections, table_chunks, metrics
+
+
+def classify_page_route(
+    raw_word_count: int,
+    table_count: int,
+    non_table_word_count: int | None = None,
+    *,
+    scan_word_threshold: int = SCAN_WORD_THRESHOLD,
+) -> str:
+    """Pick the extraction route for one page based on tables and word count."""
+
+    if table_count > 0:
+        if non_table_word_count is not None and non_table_word_count < scan_word_threshold:
+            return "table_only"
+        return "table_and_text"
+    if raw_word_count < scan_word_threshold:
+        return "scan"
+    return "text"
+
+
+def parse_page(
+    pdf_path: Path,
+    page_no: int,
+    page_title: str,
+    *,
+    scan_word_threshold: int = SCAN_WORD_THRESHOLD,
+) -> tuple[str, list[dict[str, str]], list[dict[str, Any]], dict[str, Any]]:
+    """Unified page parser: tables -> pdfplumber, <20 words -> OCR, else PyMuPDF."""
+
+    sections, table_chunks, metrics = extract_digital_page(
+        pdf_path,
+        page_no,
+        page_title,
+        scan_word_threshold=scan_word_threshold,
+    )
+    route = str(metrics.get("route", "text"))
+    if route == "scan":
+        scan_sections, scan_metrics = extract_scan_page(pdf_path, page_no, page_title)
+        scan_metrics["route"] = "scan"
+        return "scan", scan_sections, [], scan_metrics
+    return route, sections, table_chunks, metrics
 
 
 # ---------------------------------------------------------------------------
@@ -649,6 +708,47 @@ def chunk_words(text: str, size: int = TARGET_WORDS, overlap: int = OVERLAP_WORD
     return chunks
 
 
+def _title_needs_check(title: str) -> bool:
+    text = (title or "").strip()
+    if not text:
+        return True
+    if re.fullmatch(r"[\d\s.,:/-]+", text):
+        return True
+    letters = sum(1 for ch in text if ch.isalpha())
+    return letters < 3
+
+
+def chunk_title_needs_check(section: str) -> bool:
+    """Flag titles that are only numbers or have fewer than 3 letters."""
+
+    leaf = (section or "").split(">")[-1].strip()
+    if _title_needs_check(leaf):
+        return True
+    if ":" in leaf:
+        prefix, subtitle = leaf.split(":", 1)
+        if re.match(r"^\s*module\b", prefix, re.I) and _title_needs_check(subtitle):
+            return True
+    return False
+
+
+def check_chunk_quality(chunks: Sequence[dict[str, Any]]) -> list[str]:
+    """Mark suspicious chunk titles for human review without hiding them."""
+
+    flagged_ids: list[str] = []
+    for chunk in chunks:
+        section = str(chunk.get("section", ""))
+        if chunk_title_needs_check(section):
+            chunk["quality_status"] = QUALITY_CHECK_MARKER
+            flagged_ids.append(str(chunk.get("id", "")))
+            logger.warning(
+                "chunk %s flagged (%r): %s",
+                chunk.get("id", ""),
+                section,
+                QUALITY_CHECK_MARKER,
+            )
+    return flagged_ids
+
+
 def build_chunks(page_map: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     chunks: list[dict[str, Any]] = []
     comparison: dict[str, Any] = {
@@ -668,18 +768,15 @@ def build_chunks(page_map: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
             page_no = int(page_entry["page"])
             page_title = page_entry["section"]
             started = time.perf_counter()
-            if document["kind"] == "digital":
-                sections, table_chunks, metrics = extract_digital_page(
-                    pdf_path,
-                    page_no,
-                    page_title,
-                    skip_text=(page_no == 3),
-                )
-                comparison["digital_pages"].append(metrics)
-            else:
-                sections, metrics = extract_scan_page(pdf_path, page_no, page_title)
-                table_chunks = []
+            route, sections, table_chunks, metrics = parse_page(
+                pdf_path,
+                page_no,
+                page_title,
+            )
+            if route == "scan":
                 comparison["scan_pages"].append(metrics)
+            else:
+                comparison["digital_pages"].append(metrics)
 
             page_chunks: list[dict[str, Any]] = []
             for section in sections:
@@ -728,6 +825,13 @@ def build_chunks(page_map: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
                 time.perf_counter() - started,
             )
 
+    flagged_ids = check_chunk_quality(chunks)
+    comparison["quality_check"] = {
+        "rule": "title is only a number or has fewer than 3 letters",
+        "marker": QUALITY_CHECK_MARKER,
+        "flagged_count": len(flagged_ids),
+        "flagged_ids": flagged_ids,
+    }
     comparison["chunks"] = {
         "total": len(chunks),
         "table_chunks": sum(1 for chunk in chunks if chunk["kind"] == "table"),

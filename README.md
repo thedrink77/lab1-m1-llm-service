@@ -138,23 +138,33 @@ Gemini vector top-20-+                         |
 
 ### Parsing and chunking
 
-The ingest step is separate from the deployed API. It uses PyMuPDF for reading
-order, pdfplumber for tables, RapidOCR for the signed scan, and Gemini
-`gemini-embedding-001` for 768-dimensional vectors.
+The ingest step is separate from the deployed API. One unified parser
+(`scripts/ingest.py`) inspects each page and picks the best tool automatically:
+pages with tables go to `pdfplumber` (plus `PyMuPDF` for surrounding non-table
+blocks when present), pages with fewer than 20 words route to `RapidOCR`, and
+all other pages use `PyMuPDF`. Embeddings use Gemini `gemini-embedding-001`
+(768 dimensions).
 
-- **Digital pages:** PyMuPDF sees 11,954 characters; pdfplumber sees 15,604 and
-  finds **8 tables / 72 rows**. Page 3 is a table-only page (PyMuPDF: 0
-  characters), so table extraction is mandatory.
+#### Parser comparison (three page types)
+
+| Page type | Tool | What came out | What was wrong |
+| --- | --- | --- | --- |
+| Normal text (`pp. 7, 43, 46` & non-table blocks) | `PyMuPDF` *(kept)* | Clean reading order and paragraph blocks (`11,954` chars across digital pages; headers/footers excluded by bbox) | Requires table-bbox masking so embedded tables are not duplicated as flat text |
+| Normal text | `pdfplumber` (`extract_text`) | Extracted `15,604` chars across digital pages including table contents | Includes running headers/footers and mixes table text inline with prose |
+| Table (`p. 3` curriculum & `pp. 6, 8, 42, 44, 45, 47`) | `pdfplumber` (`find_tables`, *kept*) | Detected all **8 tables / 72 rows** (`1,672` chars on p. 3) with intact row/column mapping; kept each table as one atomic chunk (up to 277 words) | Raw cell grids contain `None`/blank spacers and abbreviated labels (`L/T/P/C P/C`, `-`), requiring row-aware formatting |
+| Table | `PyMuPDF` (`get_text`) | Extracted 343 words on p. 3 and raw text on metadata/CO-PO pages | Scrambled column order (interleaved Sem I/II on p. 3; dumped all `3 / -` values before `PO1..PSO2` and `CO1..CO6` labels on p. 44); skipped on p. 3 (`pymupdf_chars: 0` in `parse_comparison.json`) |
+| Scanned page (`pp. 9–11` signed copy) | `RapidOCR` *(kept)* | Extracted **157 boxes** at **0.97 mean confidence** in **17.91 s**, giving traceable text for exact citation quotes | Split row columns into separate boxes, merged some uppercase words (`VECTORDIFFERENTIATION`), misread `PERI0DS`/`lrrotational`, and flattened p. 11 CO-PO without grid lines; fixed via coordinate sorting and cleanup rules |
+| Scanned page | `Gemini Vision` (`gemini-3.5-flash-lite`, cross-check) | Returned course code, credits and module titles on targeted queries (`STOP`) | Refused verbatim transcription (`finishReason: RECITATION`), so verbatim citation substrings cannot be grounded from it |
+| Scanned page | `PyMuPDF` (`get_text`) | `0` words / `0` chars on pp. 9–11 | Pages are raster images with no text layer; the `< 20` words threshold triggers OCR automatically |
+
 - **Tables:** every detected table becomes **one atomic chunk**, even when it is
   larger than the normal target (the largest table chunks are 204 and 277
   words). Tables are never split across chunks.
-- **Scans:** RapidOCR reads pages 9–11 at a mean confidence of 0.97 (157 boxes,
-  17.9 seconds). Gemini vision was used only as a cross-check: a verbatim
-  transcription request was refused with `finishReason: RECITATION`, while
-  targeted extraction of the course code, credits and module titles succeeded.
-- **Chunks:** 120-word target, 30-word overlap, section-aware boundaries.
-  Each chunk is prefixed with `[source | p.N | course > section]`. The final
-  index has **61 chunks** (53 text, 8 table) across 13 pages.
+- **Chunks and quality check:** 120-word target, 30-word overlap, section-aware
+  boundaries. Each chunk is prefixed with `[source | p.N | course > section]`.
+  A quality check flags any chunk whose title is only a number or has fewer than
+  3 letters as `"needs a person to check"` without hiding it (`0` flagged on
+  the final **61 chunks**: 53 text, 8 table across 13 pages).
 - **No runtime PDF dependencies:** the deployed service loads the committed
   `data/index/{chunks.json,vectors.npy,manifest.json}`. PyMuPDF, pdfplumber and
   RapidOCR live in `requirements-ingest.txt`.
@@ -219,13 +229,14 @@ and pull request:
 
 The 10-question sample is deterministic and proportional: 4 text, 2 table,
 2 scan, 2 unanswerable. A manual `workflow_dispatch` accepts `min_score`; using
-`0.99` produces a red gate without changing code.
+`1.01` produces a red gate without changing code (because this index scores
+`1.000`, so `0.99` still passes).
 
 Green run (score 1.000 ≥ 0.70):
 
 ![Green GitHub Actions run](docs/ci-green.png)
 
-Red run (same code, `min_score=0.99`):
+Red run (same code, `min_score=1.01`):
 
 ![Red GitHub Actions run](docs/ci-red.png)
 

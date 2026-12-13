@@ -382,5 +382,51 @@ class ApiTests(unittest.TestCase):
             self.assertIn("gate_threshold", response.json()["rag"])
 
 
+class IngestRoutingAndQualityTests(unittest.TestCase):
+    @staticmethod
+    def _load_ingest():
+        import importlib.util
+
+        path = Path(__file__).resolve().parent.parent / "scripts" / "ingest.py"
+        spec = importlib.util.spec_from_file_location("lab2_ingest", path)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_classify_page_route_handles_tables_scans_and_text(self):
+        ingest = self._load_ingest()
+
+        self.assertEqual(ingest.classify_page_route(343, 2, 13), "table_only")
+        self.assertEqual(ingest.classify_page_route(274, 1, 210), "table_and_text")
+        self.assertEqual(ingest.classify_page_route(0, 0, 0), "scan")
+        self.assertEqual(ingest.classify_page_route(12, 0, 12), "scan")
+        self.assertEqual(ingest.classify_page_route(208, 0, 208), "text")
+
+    def test_quality_check_flags_numeric_or_short_titles_without_hiding(self):
+        ingest = self._load_ingest()
+
+        sample = [
+            {"id": "c1", "section": "5", "content": "Course content"},
+            {
+                "id": "c2",
+                "section": "Matrices and Calculus > Module 2: 5",
+                "content": "Limits and continuity",
+            },
+            {"id": "c3", "section": "AI", "content": "Short title"},
+            {
+                "id": "c4",
+                "section": "Discrete Structures (24BSMA201) > Module 1: Logics",
+                "content": "Basic connectives",
+            },
+        ]
+        flagged = ingest.check_chunk_quality(sample)
+        self.assertEqual(flagged, ["c1", "c2", "c3"])
+        self.assertEqual(len(sample), 4)
+        for idx in (0, 1, 2):
+            self.assertEqual(sample[idx]["quality_status"], ingest.QUALITY_CHECK_MARKER)
+        self.assertNotIn("quality_status", sample[3])
+
+
 if __name__ == "__main__":
     unittest.main()

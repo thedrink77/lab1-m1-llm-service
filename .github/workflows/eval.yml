@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       min_score:
-        description: "Minimum improved overall score (set 0.99 to demonstrate a red gate)"
+        description: "Minimum improved overall score (set 1.01 to demonstrate a red gate)"
         required: false
         default: "0.70"
 

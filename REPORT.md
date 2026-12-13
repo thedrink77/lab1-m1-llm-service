@@ -105,6 +105,10 @@ through the whole pipeline.
 - Text chunks range from 2 words (e.g. `45 PERIODS`) to 107 words; the short
   ones are intentional atomic facts.
 - Bare semester-only fragments were dropped.
+- Unified page routing and quality check: `scripts/ingest.py` classifies each
+  page automatically (`pdfplumber` tables first, `< 20` words to `RapidOCR`,
+  all others to `PyMuPDF`) and flags any chunk whose title is purely numeric or
+  has `< 3` letters as `"needs a person to check"` without hiding it (`0` flagged).
 
 ## 4. Retrieval, generation and citations
 
@@ -169,8 +173,10 @@ pipeline passed every question.
 
 `Overall score` is the mean of retrieval hit@5, citation score, answer accuracy
 and IDK accuracy. Cost uses $0.10 / 1M input tokens and $0.40 / 1M output
-tokens; the reranker and embeddings are currently on free tiers and are not in
-the dollar estimate. Rerank tokens are reported separately.
+tokens (Gemini Flash-Lite paid-tier pricing from
+<https://ai.google.dev/gemini-api/docs/pricing>); the reranker and embeddings
+are currently on free tiers and are not in the dollar estimate. Rerank tokens
+are reported separately.
 
 ### Per type
 
@@ -294,8 +300,9 @@ Workflow: `.github/workflows/eval.yml`.
 3. The job exits 1 when the improved overall score is below the minimum, and
    uploads `reports/eval_results.json` as an artifact.
 
-A manual `workflow_dispatch` accepts `min_score`; setting it to `0.99` produces
-a red gate on the same 10 questions while the code is unchanged.
+A manual `workflow_dispatch` accepts `min_score`; setting it to `1.01` produces
+a red gate on the same 10 questions while the code is unchanged (`0.99` still
+passes because the run scores `1.000`).
 
 ## 10. Reproduce
 
